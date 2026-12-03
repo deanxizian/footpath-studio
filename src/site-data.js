@@ -1,4 +1,7 @@
-export async function fetchDataBytes(url) {
+export async function fetchDataBytes(
+  url,
+  dataOrigin = import.meta.env?.VITE_FOOTPATH_DATA_ORIGIN,
+) {
   const target = new URL(url, window.location.href);
   if (
     target.origin !== window.location.origin ||
@@ -7,7 +10,10 @@ export async function fetchDataBytes(url) {
     target.hash
   )
     throw new Error("数据地址不正确。");
-  const response = await fetch(target.href);
+  const source = dataOrigin
+    ? new URL(target.pathname, dataOrigin).href
+    : target.href;
+  const response = await fetch(source);
   if (!response.ok)
     throw new Error(`数据下载失败 (${response.status})，请稍后再试。`);
   const bytes = new Uint8Array(await response.arrayBuffer());

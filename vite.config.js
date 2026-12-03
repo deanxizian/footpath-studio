@@ -5,15 +5,20 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { buildTrajectoryReferences } from "./scripts/trajectory-references.mjs";
+import { r2Origin } from "./scripts/r2-snapshot.mjs";
 import { TRAJECTORY_VERSION } from "./src/trajectory-model.js";
 
 export default defineConfig(async ({ command, mode }) => {
   const localArchive = command === "serve" && mode === "local-archive";
   const publishedHistory = command === "build" && mode === "public-history";
   const root = fileURLToPath(new URL("./", import.meta.url));
+  const origin = publishedHistory
+    ? r2Origin(process.env.FOOTPATH_R2_ORIGIN)
+    : null;
+  const publicDirectory = origin ? ".cache/r2-site" : "public-history";
   const directory = join(
     root,
-    localArchive ? "private-data/data" : "public-history/data",
+    localArchive ? "private-data/data" : join(publicDirectory, "data"),
   );
   let referencePath = null;
   let referencePromise;
@@ -23,7 +28,15 @@ export default defineConfig(async ({ command, mode }) => {
     );
     if (!/^[a-f0-9]{64}\.bin$/.test(version.index))
       throw new Error("Invalid history index");
-    referencePath = `assets/trajectory-v${TRAJECTORY_VERSION}-${version.index.slice(0, -4)}.json`;
+    if (origin) {
+      if (
+        version.dataOrigin !== origin ||
+        !/^[a-f0-9]{64}\.json$/.test(version.references)
+      )
+        throw new Error("Invalid R2 trajectory reference");
+      referencePath = `${origin}/references/${version.references}`;
+    } else
+      referencePath = `/assets/trajectory-v${TRAJECTORY_VERSION}-${version.index.slice(0, -4)}.json`;
   }
   const references = () => {
     referencePromise ??= buildTrajectoryReferences(
@@ -37,17 +50,17 @@ export default defineConfig(async ({ command, mode }) => {
   };
   return {
     // Only an explicitly fetched, owner-approved release can enter a history build.
-    publicDir: publishedHistory ? "public-history" : false,
+    publicDir: publishedHistory ? publicDirectory : false,
     define: {
+      "import.meta.env.VITE_FOOTPATH_DATA_ORIGIN": JSON.stringify(origin),
       "import.meta.env.VITE_LOCAL_ARCHIVE": JSON.stringify(localArchive),
       "import.meta.env.VITE_PUBLISHED_HISTORY":
         JSON.stringify(publishedHistory),
-      "import.meta.env.VITE_TRAJECTORY_REFERENCE_URL": JSON.stringify(
-        referencePath ? "/" + referencePath : null,
-      ),
+      "import.meta.env.VITE_TRAJECTORY_REFERENCE_URL":
+        JSON.stringify(referencePath),
     },
     plugins: [
-      ...(referencePath
+      ...(referencePath && !origin
         ? [
             {
               name: "trajectory-references",
@@ -55,14 +68,14 @@ export default defineConfig(async ({ command, mode }) => {
                 if (publishedHistory)
                   this.emitFile({
                     type: "asset",
-                    fileName: referencePath,
+                    fileName: referencePath.slice(1),
                     source: await references(),
                   });
               },
               configureServer(server) {
                 server.middlewares.use(async (req, res, next) => {
                   if (
-                    req.url !== "/" + referencePath ||
+                    req.url !== referencePath ||
                     !["GET", "HEAD"].includes(req.method)
                   )
                     return next();

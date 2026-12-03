@@ -212,7 +212,8 @@ class SessionTests(unittest.TestCase):
     def test_build_subprocess_never_receives_account_credentials(self):
         secrets = {'STRYD_EMAIL': 'test-email', 'STRYD_PASSWORD': 'test-password',
                    'GH_TOKEN': 'test-gh', 'GITHUB_TOKEN': 'test-github',
-                   'VERCEL_DEPLOY_HOOK': 'test-hook'}
+                   'VERCEL_DEPLOY_HOOK': 'test-hook', 'AWS_ACCESS_KEY_ID': 'test-id',
+                   'AWS_SECRET_ACCESS_KEY': 'test-s3-secret', 'AWS_SESSION_TOKEN': 'test-session'}
         with patch.dict(os.environ, {**secrets, 'PATH': '/test/path'}), patch('sync.subprocess.run') as run:
             run.return_value.returncode = 0
             node('scripts/pack-public-history.mjs')

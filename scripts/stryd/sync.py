@@ -115,9 +115,12 @@ def synchronize(stryd, state, history, directory, maximum=100, recheck_all=False
     return result
 
 
-def node(*args):
+def node(*args, r2=False):
     # Build/pack subprocesses have no need to see account credentials.
-    env = {k: v for k, v in os.environ.items() if k not in ('STRYD_EMAIL', 'STRYD_PASSWORD', 'GH_TOKEN', 'GITHUB_TOKEN', 'VERCEL_DEPLOY_HOOK')}
+    excluded = {'STRYD_EMAIL', 'STRYD_PASSWORD', 'GH_TOKEN', 'GITHUB_TOKEN', 'VERCEL_DEPLOY_HOOK'}
+    if not r2:
+        excluded.update(('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'))
+    env = {k: v for k, v in os.environ.items() if k not in excluded}
     result = subprocess.run(['node', *args], cwd=ROOT, env=env)
     if result.returncode:
         raise SyncError('History verification or packaging failed')
@@ -184,9 +187,14 @@ def main():
         node('scripts/pack-public-history.mjs', '--source', str(history), '--output', str(output))
         manifest = json.loads((output / 'published-history.json').read_text())
         check_main()
+        if os.environ.get('FOOTPATH_R2_ORIGIN'):
+            node('scripts/publish-r2.mjs', str(output / 'published-history.json'), str(history / 'data'), r2=True)
+        check_main()
         result['release'] = publish(github, manifest, output, checkout, before_discovery=check_main)
         baseline = manifest
     else:
+        if os.environ.get('FOOTPATH_R2_ORIGIN'):
+            node('scripts/publish-r2.mjs', str(baseline_file), r2=True)
         result['release'] = None
     deployment_failed = False
     try:

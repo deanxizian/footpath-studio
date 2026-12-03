@@ -8,6 +8,12 @@
 | `pnpm build:history` | 最新月份 Release 的动态目录 | 维护者的公开历史站 |
 | `pnpm dev:archive` | 本机 `private-data/data/` | 有本地历史快照的开发环境 |
 
+## 通过 Cloudflare R2 分发历史
+
+维护者的 Vercel 项目设置 `FOOTPATH_R2_ORIGIN=https://footpath-data.deanxi.xyz`。`pnpm build:history` 从本仓库最新 Release 读取目录，核对 R2 的目录摘要、数据版本、记录数和轨迹算法版本，只将 `data/version.json` 放入部署的数据目录。浏览器从该 R2 域名下载压缩索引、当前跑步和基准。旧的 `/data/<SHA-256>.bin` 链接重定向到同一对象。未配置该变量时，命令继续生成自包含的历史站。
+
+R2 发布器用对象的 MD5、大小及单次上传的 ETag 进行核对，浏览器解压 `.bin` 前验证 SHA-256。所有数据与基准就绪后，发布器才写入与 Release 目录及算法版本绑定的快照记录。旧对象供已打开的页面及部署回滚使用。更换基准算法时递增 `TRAJECTORY_VERSION`，从 `main` 执行 [R2 完整核对](stryd-sync.md#r2-配置与完整核对)，随后重新部署。
+
 ## 每月一个 Release
 
 Release 标签使用 `footpath-YYYY-MM`，标题列出月份和跑步数量。按 `Asia/Shanghai` 时区的跑步开始日期分月；跨月的一次跑步整体归入开始月份。新增或修订数据更新对应的月份 Release，只有出现新的月份才创建新的 Release。
@@ -22,7 +28,7 @@ Release 标签使用 `footpath-YYYY-MM`，标题列出月份和跑步数量。�
 
 默认构建从该仓库读取 `releases/latest/download/published-history.json`，不需要 GitHub API Token，也不依赖匿名 API 配额。最新月份必须保持 GitHub 的 Latest；以后发布软件版本时，应避免把软件 Release 设为 Latest。
 
-构建最多同时流式下载 4 个包，验证大小和 SHA-256，再检查归档路径、文件类型、每个数据文件摘要、月份及索引引用。每月活动必须与总索引完全一致；汇总后再次校验全部记录。失败即停止构建，不回退到合成示例。已校验的包缓存在 `.cache/history-releases/<tag>/`，实际使用的清单写入 `.cache/published-history.json`，均不进入 Git。
+自包含构建和 R2 初次回填最多同时流式下载 4 个包，验证大小和 SHA-256，再检查归档路径、文件类型、每个数据文件摘要、月份及索引引用。每月活动必须与总索引完全一致；汇总后再次校验全部记录。失败即停止构建，不回退到合成示例。已校验的包缓存在 `.cache/history-releases/<tag>/`，实际使用的清单写入 `.cache/published-history.json`，均不进入 Git。
 
 ## Vercel
 
@@ -34,9 +40,9 @@ Hook 地址只保存在 Repository Secret `VERCEL_DEPLOY_HOOK` 中，不放入�
 
 ### 部署保留
 
-维护者项目在 Vercel 的 **Settings → Build and Deployment → Deployment Retention Policy** 中设置：取消、失败和预览部署保留 **1 天**，生产部署保留 **1 周**。此设置保存在 Vercel 项目中，fork 本仓库不会继承。
+维护者项目在 Vercel 的 **Settings → Build and Deployment → Deployment Retention Policy** 中设置：取消、失败和预览部署保留 **1 天**，生产部署保留 **1 天**。此设置保存在 Vercel 项目中，fork 本仓库不会继承。
 
-保留期限不是部署数量上限。Vercel 对最近的部署、当前生产域名和活跃分支等存在[保留例外](https://vercel.com/docs/deployment-retention#exceptions-to-the-retention-policy)，自动回收也存在延迟。历史站仍会将完整数据打包进每个部署，因此仅缩短期限不能保证存储降至免费额度以内；应结合输出体积和旧部署清理处理。
+保留期限不是部署数量上限。Vercel 对最近的部署、当前生产域名和活跃分支等存在[保留例外](https://vercel.com/docs/deployment-retention#exceptions-to-the-retention-policy)，自动回收也存在延迟。启用 R2 后，新历史站部署仅包含应用和版本指针。大型旧部署按平台保留规则轮换。
 
 ## 手动准备 / 重现数据
 

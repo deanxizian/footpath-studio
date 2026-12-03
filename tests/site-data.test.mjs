@@ -107,3 +107,24 @@ test("failed downloads can be retried without a stale cached failure", async () 
     clearRunCache();
   }
 });
+
+test("R2 delivery remaps only a valid local content hash and verifies the remote bytes", async () => {
+  const bytes = gzipSync('{"geometry":true}');
+  const path = "/data/" + filename(bytes),
+    origin = "https://bucket.example.test";
+  const previous = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(url);
+    return new Response(bytes);
+  };
+  try {
+    assert.deepEqual(await fetchDataBytes(path, origin), new Uint8Array(bytes));
+    await assert.rejects(fetchDataBytes("https://other.test" + path, origin));
+    assert.deepEqual(calls, [origin + path]);
+    globalThis.fetch = async () => new Response("corrupt");
+    await assert.rejects(fetchDataBytes(path, origin), /校验/);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});

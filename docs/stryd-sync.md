@@ -48,3 +48,9 @@ python -m unittest discover -s tests/stryd -v
 ```
 
 本地 `.env` 已被 Git 忽略，仅供本地测试；工作流直接读取 GitHub Secrets，不上传或读取 `.env`。密码变更后更新对应 Secret。直接 fork 本项目不会获得维护者账号或 Secret；启用 Actions 前需配置自己的凭据、初始月份 Releases、Vercel 部署及公开数据授权。构建和打包会自动使用 fork 的仓库，不会继续读取维护者仓库的数据。
+
+## R2 配置与完整核对
+
+给专用的 R2 Standard 桶绑定公共 HTTPS 域名，并为公开文件开启跨域 GET 和 HEAD。GitHub Actions 仓库变量 `FOOTPATH_R2_ORIGIN`、`R2_ACCOUNT_ID`、`R2_BUCKET` 分别填写公共源站、账户 ID 和桶名。仓库机密 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 使用仅具备该桶对象读写权限的 S3 访问密钥。Vercel 只使用公共变量 `FOOTPATH_R2_ORIGIN`。
+
+初次迁移或修复时，在 `main` 手动运行 `Daily Stryd Footpath`，勾选 `r2_only`。任务从已有 Releases 验证并补齐数据及基准，完成后再给 Vercel 设置 R2 域名并重新部署。正常同步在新 Release 对外可见之前发布 R2 快照。无数据变动时检查当前快照，缺失会从 Release 恢复。完整核对可重复执行，校验匹配的对象会跳过上传。写入使用 GitHub 托管 Ubuntu runner 自带的 AWS CLI。
