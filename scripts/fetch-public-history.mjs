@@ -12,6 +12,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
 import { readHistoryIndex, sha256, verifyHistory } from "./history-files.mjs";
+import { ANALYSIS_VERSION } from "../src/site-data.js";
 import { TRAJECTORY_VERSION } from "../src/trajectory-model.js";
 import { resolveRepository } from "./history-source.mjs";
 import { r2Origin, readSnapshot } from "./r2-snapshot.mjs";
@@ -116,7 +117,9 @@ if (values.manifest || !origin) {
       state,
       JSON.stringify({
         ...snapshot,
-        needsReferenceUpdate: snapshot.trajectoryVersion !== TRAJECTORY_VERSION,
+        needsReferenceUpdate:
+          snapshot.trajectoryVersion !== TRAJECTORY_VERSION ||
+          snapshot.analysis?.version !== ANALYSIS_VERSION,
       }) + "\n",
     );
     console.log(

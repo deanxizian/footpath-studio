@@ -55,6 +55,9 @@ test("rejects malformed history or absolute data paths", () => {
     { revision: [snapshot.revision] },
     { index: "../" + snapshot.index },
     { references: "https://elsewhere.test/refs.json" },
+    { analysis: null },
+    { analysis: { version: 1, index: "../" + snapshot.index } },
+    { analysis: { version: 0, index: snapshot.index } },
     { trajectoryVersion: 0 },
     { runCount: 0 },
   ])

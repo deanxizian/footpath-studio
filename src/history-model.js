@@ -29,6 +29,13 @@ export const runLabel = (run) =>
 export const gearKey = (run) =>
   (run.activity?.apparel_ids ?? []).map(String).sort().join(",");
 
+export function expandRows(rows, start) {
+  return rows.map((row) => ({
+    ...Object.fromEntries(ROW_FIELDS.map((key, i) => [key, row[i]])),
+    elapsed: row[2] - start,
+  }));
+}
+
 export function expandHistory(input) {
   if (
     input?.format !== "footpath-studio-collection-v1" ||
@@ -39,10 +46,7 @@ export function expandHistory(input) {
   return input.runs
     .map((run) => ({
       ...run,
-      rows: run.rows.map((row) => ({
-        ...Object.fromEntries(ROW_FIELDS.map((key, i) => [key, row[i]])),
-        elapsed: row[2] - run.start,
-      })),
+      rows: expandRows(run.rows, run.start),
     }))
     .sort((a, b) => a.start - b.start);
 }

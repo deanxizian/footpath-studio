@@ -22,6 +22,7 @@ if (!origin) {
       index: snapshot.index,
       revision: snapshot.revision,
       references: snapshot.references,
+      analysis: snapshot.analysis,
       dataOrigin: origin,
       storageLayout: "flat",
     }) + "\n",

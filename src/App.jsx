@@ -1,4 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
+import { useAnalysisRun } from "./use-analysis-run.js";
+import { ANALYSIS_FORMAT } from "./site-data.js";
 import { expandHistory } from "./history-model.js";
 import TrajectoryPanel from "./TrajectoryPanel.jsx";
 import DistanceRange, { RANGE_STEPS } from "./DistanceRange.jsx";
@@ -216,18 +218,30 @@ function FootBalance({ summary, baseline, baselineLabel, metric }) {
 }
 
 export default function App({ history, source = "archive" }) {
-  const runs = useMemo(() => expandHistory(history), [history]);
-  const [selectedId, setSelectedId] = useState(() => runs.at(-1).id);
+  const prepared = useMemo(
+    () =>
+      history.format === ANALYSIS_FORMAT
+        ? history.runs
+        : prepareRuns(expandHistory(history)),
+    [history],
+  );
+  const [selectedId, setSelectedId] = useState(() => prepared.at(-1).id);
   const [metricKey, setMetricKey] = useState(ANALYSIS_METRICS[0].key);
   const [baselineDays, setBaselineDays] = useState(BASELINE_DAYS);
   const [distanceRange, setDistanceRange] = useState([0, RANGE_STEPS]);
-  const prepared = useMemo(() => prepareRuns(runs), [runs]);
   const latest = prepared.at(-1);
   const selectedIndex = prepared.findIndex((run) => run.id === selectedId);
-  const selected = prepared[selectedIndex] ?? latest;
+  const {
+    selected,
+    ready: detailReady,
+    error: detailError,
+    retry: retryDetail,
+  } = useAnalysisRun(prepared[selectedIndex] ?? latest, history.latest);
   const baseline = useMemo(
-    () => recentBaseline(prepared, latest, baselineDays),
-    [prepared, latest, baselineDays],
+    () =>
+      history.baselines?.[baselineDays] ??
+      recentBaseline(prepared, latest, baselineDays),
+    [history.baselines, prepared, latest, baselineDays],
   );
   const distance = useMemo(() => distanceProfile(selected), [selected]);
   const stage = useMemo(
@@ -261,11 +275,14 @@ export default function App({ history, source = "archive" }) {
   const validRuns = rows.filter(
     (row) => Number.isFinite(row.left) || Number.isFinite(row.right),
   ).length;
-  const baselineValidRuns = baseline.runs.filter(
-    (run) =>
-      Number.isFinite(run.summary[1][metricKey].mean) ||
-      Number.isFinite(run.summary[2][metricKey].mean),
-  ).length;
+  const baselineCount = baseline.count ?? baseline.runs.length;
+  const baselineValidRuns =
+    baseline.validRuns?.[metricKey] ??
+    baseline.runs.filter(
+      (run) =>
+        Number.isFinite(run.summary[1][metricKey].mean) ||
+        Number.isFinite(run.summary[2][metricKey].mean),
+    ).length;
 
   return (
     <div
@@ -280,7 +297,7 @@ export default function App({ history, source = "archive" }) {
           Footpath <span>Studio</span>
         </h1>
         <span>
-          {source === "demo" ? "合成演示" : "历史记录"} · {runs.length} 次
+          {source === "demo" ? "合成演示" : "历史记录"} · {prepared.length} 次
         </span>
       </header>
       <div className="studio-toolbar">
@@ -362,6 +379,8 @@ export default function App({ history, source = "archive" }) {
           baseline={baseline}
           allRuns={prepared}
           stage={stage}
+          detailError={detailError}
+          retryDetail={retryDetail}
         >
           <div className="run-timeline">
             <div className="timeline-heading">
@@ -379,22 +398,22 @@ export default function App({ history, source = "archive" }) {
               totalKm={distance.totalKm}
               disabled={!distance.available}
             />
-            {!distance.available && (
+            {detailReady && !distance.available && (
               <p className="inline-empty" role="status">
                 距离数据不足，显示整次跑步
               </p>
             )}
-            {stage.rows.length === 0 && (
+            {detailReady && stage.rows.length === 0 && (
               <p className="inline-empty" role="status">
                 此公里区间没有 Footpath 片段
               </p>
             )}
-            {baseline.runs.length === 0 && (
+            {baselineCount === 0 && (
               <p className="inline-empty" role="status">
                 最近 {baseline.label}没有基准记录
               </p>
             )}
-            {baseline.runs.length > 0 && baselineValidRuns === 0 && (
+            {baselineCount > 0 && baselineValidRuns === 0 && (
               <p className="inline-empty" role="status">
                 当前指标没有有效基准
               </p>

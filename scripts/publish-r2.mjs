@@ -19,6 +19,10 @@ import {
   s3,
 } from "./r2-store.mjs";
 import { buildTrajectoryReferences } from "./trajectory-references.mjs";
+import { writeAnalysisFiles } from "./analysis-files.mjs";
+import { expandHistory } from "../src/history-model.js";
+import { prepareRuns } from "../src/analysis-model.js";
+import { ANALYSIS_VERSION } from "../src/site-data.js";
 import { TRAJECTORY_VERSION } from "../src/trajectory-model.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -36,9 +40,17 @@ async function stage(directory) {
     await verifyHistory(directory);
   if (history.manifest?.revision !== revision)
     throw new Error("History index and revision disagree");
+  const runs = prepareRuns(expandHistory(history));
   const refs = await buildTrajectoryReferences(
     directory,
     join(root, ".cache/trajectory-references"),
+    { revision, runs },
+  );
+  const analysis = await writeAnalysisFiles(
+    work,
+    history,
+    runs,
+    JSON.parse(refs).runs,
   );
   const references = sha256Bytes(refs) + ".json";
   const snapshot = validateSnapshot({
@@ -46,25 +58,26 @@ async function stage(directory) {
     revision,
     index,
     references,
+    analysis: { version: ANALYSIS_VERSION, index: analysis.index },
     trajectoryVersion: TRAJECTORY_VERSION,
     runCount,
   });
   const bytes = JSON.stringify(snapshot) + "\n";
   const id = sha256Bytes(bytes);
   const inventory = await objectInventory("");
-  const binaries = files.filter((name) => name.endsWith(".bin"));
+  const binaries = [
+    ...files
+      .filter((name) => name.endsWith(".bin"))
+      .map((name) => [name, join(directory, name)]),
+    ...analysis.files.map((name) => [name, join(work, name)]),
+  ];
   let written = 0;
   for (let i = 0; i < binaries.length; i += 8) {
     const batch = await Promise.all(
       binaries
         .slice(i, i + 8)
-        .map((name) =>
-          putImmutable(
-            inventory,
-            name,
-            join(directory, name),
-            "application/octet-stream",
-          ),
+        .map(([name, path]) =>
+          putImmutable(inventory, name, path, "application/octet-stream"),
         ),
     );
     written += batch.filter(Boolean).length;

@@ -93,6 +93,8 @@ export default function TrajectoryPanel({
   baseline,
   allRuns,
   stage,
+  detailError,
+  retryDetail,
   children,
 }) {
   const [loaded, setLoaded] = useState(null);
@@ -104,6 +106,7 @@ export default function TrajectoryPanel({
   const [sides, setSides] = useState({ 1: true, 2: true });
   const onFreeView = useCallback(() => setView("free"), []);
   useEffect(() => {
+    if (stage.fullRange) return;
     let active = true;
     setErrors((previous) => ({ ...previous, current: "" }));
     loadRunData(selected)
@@ -117,8 +120,10 @@ export default function TrajectoryPanel({
     return () => {
       active = false;
     };
-  }, [selected, retry]);
+  }, [selected, stage.fullRange, retry]);
+  const hasPublishedBaseline = !!baseline.trajectory;
   useEffect(() => {
+    if (hasPublishedBaseline) return;
     let active = true;
     setErrors((previous) => ({ ...previous, reference: "" }));
     const promise = referenceUrl
@@ -142,24 +147,22 @@ export default function TrajectoryPanel({
     return () => {
       active = false;
     };
-  }, [allRuns, retry]);
+  }, [allRuns, hasPublishedBaseline, retry]);
   const data = loaded?.id === selected.id ? loaded.data : null;
-  const whole = useMemo(
-    () =>
-      data ? runTrajectories(data, selected.eligible, selected.summary) : null,
-    [data, selected],
-  );
+  const whole = selected.trajectory ?? references?.[selected.id];
   const current = useMemo(
     () =>
-      data
-        ? stage.rows === selected.eligible
-          ? whole
-          : runTrajectories(data, stage.rows, selected.summary)
-        : null,
-    [data, stage, selected, whole],
+      stage.fullRange
+        ? whole
+        : data
+          ? runTrajectories(data, stage.rows, selected.summary)
+          : null,
+    [data, stage, selected.summary, whole],
   );
   const reference = useMemo(
-    () => (references ? baselineTrajectories(baseline.runs, references) : null),
+    () =>
+      baseline.trajectory ??
+      (references ? baselineTrajectories(baseline.runs, references) : null),
     [baseline, references],
   );
   const bounds = useMemo(
@@ -171,7 +174,8 @@ export default function TrajectoryPanel({
     [current, reference, bounds, mirror],
   );
   const count = reference ? `${reference[1].n} / ${reference[2].n}` : "…";
-  const error = errors.current || errors.reference;
+  const error =
+    detailError || (!stage.fullRange && errors.current) || errors.reference;
   return (
     <section
       className="studio-trajectory studio-panel"
@@ -226,7 +230,10 @@ export default function TrajectoryPanel({
           镜像左脚
         </label>
       </div>
-      <div className="trajectory-plot" aria-busy={!data || !references}>
+      <div
+        className="trajectory-plot"
+        aria-busy={!error && (!current || !reference)}
+      >
         {comparison.segments.length > 0 && (
           <TrajectoryCanvas
             key={selected.id}
@@ -237,12 +244,12 @@ export default function TrajectoryPanel({
             onFreeView={onFreeView}
           />
         )}
-        {!data && !error && (
+        {!current && !error && (
           <p className="trajectory-message" role="status">
             正在加载本次轨迹…
           </p>
         )}
-        {data && !current?.[1]?.points && !current?.[2]?.points && (
+        {current && !current[1]?.points && !current[2]?.points && (
           <p className="trajectory-message" role="status">
             此阶段没有足够的轨迹片段
           </p>
@@ -250,7 +257,11 @@ export default function TrajectoryPanel({
         {error && (
           <div className="trajectory-message" role="alert">
             {error}
-            <button onClick={() => setRetry((n) => n + 1)}>重试</button>
+            <button
+              onClick={detailError ? retryDetail : () => setRetry((n) => n + 1)}
+            >
+              重试
+            </button>
           </div>
         )}
       </div>
@@ -261,7 +272,7 @@ export default function TrajectoryPanel({
         </span>
         <span title={`基准有效跑步：左 / 右 ${count} 次`}>
           <i className="dashed" />
-          最近 {baseline.label}均值{!references && !error ? " · 加载中" : ""}
+          最近 {baseline.label}均值{!reference && !error ? " · 加载中" : ""}
         </span>
       </div>
       {children}

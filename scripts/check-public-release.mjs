@@ -35,6 +35,8 @@ if (history) {
       version.revision !== manifest.revision ||
       version.index !== manifest.index ||
       version.references !== manifest.references ||
+      version.analysis?.index !== manifest.analysis?.index ||
+      version.analysis?.version !== manifest.analysis?.version ||
       !/^[a-f0-9]{64}\.json$/.test(version.references) ||
       !/^[a-f0-9]{64}\.bin$/.test(version.index)
     )
