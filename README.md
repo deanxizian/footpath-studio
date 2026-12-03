@@ -39,7 +39,7 @@ pnpm preview
 
 源码与约 1 GB 的历史数据分开保存。**每个月一个 [Release](https://github.com/deanxizian/footpath-studio/releases)**，例如 `footpath-2026-09`，按北京时间的跑步开始日期归档。打开某月 Release 后点击“下载本月最新 Footpath 数据”，即可取得当月索引和三维轨迹。不使用 Git LFS。
 
-最新月份的 Release 还保存网站总目录与总索引。构建和打包时自动识别当前 GitHub 仓库，读取该仓库的最新目录，按照固定附件 URL、大小和 SHA-256 下载并验证数据。浏览器按需加载所选跑步的完整轨迹；历史基准使用构建时生成的逐次平均轨迹，切换范围无需下载该范围内的所有原始文件。完整原始轨迹保存在月度归档和历史构建中。
+最新月份的 Release 还保存网站总目录与总索引。构建和打包时自动识别当前 GitHub 仓库，读取该仓库的最新目录，按照固定附件 URL、大小和 SHA-256 下载并验证数据。浏览器按需加载所选跑步的完整轨迹；历史基准使用预先计算的逐次平均轨迹，切换范围无需下载该范围内的所有原始文件。维护者站从 Cloudflare R2 按需读取总索引、三维轨迹和基准。GitHub 月度归档可用于独立重建，Vercel 部署只携带网页和版本指针。
 
 ```sh
 # 从当前公开的月份 Releases 构建历史站
@@ -47,7 +47,7 @@ pnpm build:history
 pnpm preview
 ```
 
-`Daily Stryd Footpath` Action 每天北京时间 **03:30** 使用 Secrets 中的账号密码登录并检查已上传的 Footpath，也可以手动运行。登录令牌只保留在本次运行内存中；Cache 只保存可重建的抓取进度。有变化时，只更新对应月份 Release 和网站目录，再通过 Vercel Deploy Hook 发布网页。没有变化时，通常只检查同步状态；如果上次部署未完成，会重试部署。**数据自动化不创建 commit、分支或 PR**；应用代码的更改仍通过 PR、CI 与代码审查。配置方法见 [自动抓取](docs/stryd-sync.md)。
+`Daily Stryd Footpath` Action 每天北京时间 **03:30** 使用 Secrets 中的账号密码登录并检查已上传的 Footpath，也可以手动运行。登录令牌只保留在本次运行内存中；Cache 只保存可重建的抓取进度。有变化时先校验并发布 R2 快照，再更新对应月份 Release 和网站目录，最后通过 Vercel Deploy Hook 发布网页。没有变化时，通常只检查同步状态；如果上次部署未完成，会重试部署。**数据自动化不创建 commit、分支或 PR**；应用代码的更改仍通过 PR、CI 与代码审查。配置方法见 [自动抓取](docs/stryd-sync.md)。
 
 ## 项目目录
 
