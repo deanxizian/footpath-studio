@@ -37,6 +37,11 @@ export function validateSnapshot(s) {
     !/^[a-f0-9]{64}\.bin$/.test(s.index) ||
     typeof s.references !== "string" ||
     !/^[a-f0-9]{64}\.json$/.test(s.references) ||
+    (s.analysis !== undefined &&
+      (!Number.isSafeInteger(s.analysis?.version) ||
+        s.analysis.version < 1 ||
+        typeof s.analysis.index !== "string" ||
+        !/^[a-f0-9]{64}\.bin$/.test(s.analysis.index))) ||
     !Number.isSafeInteger(s.trajectoryVersion) ||
     s.trajectoryVersion < 1 ||
     !Number.isSafeInteger(s.runCount) ||

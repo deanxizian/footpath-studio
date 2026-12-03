@@ -12,11 +12,21 @@ import {
 } from "../src/trajectory-model.js";
 
 // Derived build assets only: original Release archives and sync data stay intact.
-export async function buildTrajectoryReferences(directory, cacheDirectory) {
-  const { version, history } = await readHistoryIndex(directory);
+export async function buildTrajectoryReferences(
+  directory,
+  cacheDirectory,
+  source,
+) {
+  if (!source) {
+    const { version, history } = await readHistoryIndex(directory);
+    source = {
+      revision: version.revision,
+      runs: prepareRuns(expandHistory(history)),
+    };
+  }
   await mkdir(cacheDirectory, { recursive: true });
   const references = {};
-  for (const run of prepareRuns(expandHistory(history))) {
+  for (const run of source.runs) {
     const signature = createHash("sha256")
       .update(JSON.stringify([TRAJECTORY_VERSION, run.packedUrl, run.rows]))
       .digest("hex");
@@ -42,7 +52,7 @@ export async function buildTrajectoryReferences(directory, cacheDirectory) {
   return JSON.stringify({
     format: "footpath-trajectory-references-v1",
     version: TRAJECTORY_VERSION,
-    revision: version.revision,
+    revision: source.revision,
     runs: references,
   });
 }
