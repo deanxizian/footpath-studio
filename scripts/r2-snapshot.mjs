@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export const HEAD_KEY = "history/current.json";
+export const HEAD_KEY = "current.json";
 const digest = /^[a-f0-9]{64}$/;
 export const sha256Bytes = (bytes) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -19,7 +19,13 @@ export function r2Origin(value) {
 export function snapshotKey(id) {
   if (typeof id !== "string" || !digest.test(id))
     throw new Error("Invalid R2 snapshot ID");
-  return "history/snapshots/" + id + ".json";
+  return "snapshot-" + id + ".json";
+}
+
+export function referenceKey(name) {
+  if (typeof name !== "string" || !/^[a-f0-9]{64}\.json$/.test(name))
+    throw new Error("Invalid R2 trajectory reference");
+  return "references-" + name;
 }
 
 export function validateSnapshot(s) {

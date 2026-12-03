@@ -121,7 +121,7 @@ test("R2 delivery remaps only a valid local content hash and verifies the remote
   try {
     assert.deepEqual(await fetchDataBytes(path, origin), new Uint8Array(bytes));
     await assert.rejects(fetchDataBytes("https://other.test" + path, origin));
-    assert.deepEqual(calls, [origin + path]);
+    assert.deepEqual(calls, [origin + "/" + filename(bytes)]);
     globalThis.fetch = async () => new Response("corrupt");
     await assert.rejects(fetchDataBytes(path, origin), /校验/);
   } finally {

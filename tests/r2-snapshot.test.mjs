@@ -4,6 +4,7 @@ import { headCondition } from "../scripts/r2-store.mjs";
 import {
   r2Origin,
   readSnapshot,
+  referenceKey,
   sha256Bytes,
   snapshotKey,
   validateSnapshot,
@@ -33,8 +34,14 @@ test("R2 current and pinned snapshots can be read without a repository or Releas
     ...snapshot,
     snapshotId: id,
   });
-  assert.ok(requested[0].startsWith(origin + "/history/current.json?check="));
-  assert.equal(requested[1], origin + "/" + snapshotKey(id));
+  assert.ok(requested[0].startsWith(origin + "/current.json?check="));
+  assert.equal(requested[1], origin + "/snapshot-" + id + ".json");
+  assert.equal(snapshotKey(id), "snapshot-" + id + ".json");
+  assert.equal(
+    referenceKey(snapshot.references),
+    "references-" + snapshot.references,
+  );
+  assert.throws(() => referenceKey("../references.json"));
   await assert.rejects(readSnapshot(origin, "d".repeat(64), get), /checksum/);
   await assert.rejects(readSnapshot(origin, "../latest", get), /snapshot ID/);
   await assert.rejects(

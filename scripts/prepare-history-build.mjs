@@ -23,6 +23,7 @@ if (!origin) {
       revision: snapshot.revision,
       references: snapshot.references,
       dataOrigin: origin,
+      storageLayout: "flat",
     }) + "\n",
   );
   await writeFile(

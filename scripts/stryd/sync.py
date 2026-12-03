@@ -207,8 +207,9 @@ def main():
     deployment_failed = False
     try:
         check_main()
+        expected_files = {'index': baseline['index'], 'references': baseline['references'], 'storageLayout': 'flat'}
         result['deployment'] = deploy_site(baseline['revision'], os.environ.get('VERCEL_DEPLOY_HOOK'),
-            os.environ.get('STRYD_SITE_URL'), expected_files={k: baseline[k] for k in ('index', 'references')})
+            os.environ.get('STRYD_SITE_URL'), expected_files=expected_files)
     except SyncError as error:
         deployment_failed = True
         result['deployment'] = str(error)

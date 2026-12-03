@@ -6,6 +6,7 @@ import {
   HEAD_KEY,
   r2Origin,
   readSnapshot,
+  referenceKey,
   sha256Bytes,
   snapshotKey,
   validateSnapshot,
@@ -60,7 +61,7 @@ async function stage(directory) {
         .map((name) =>
           putImmutable(
             inventory,
-            "data/" + name,
+            name,
             join(directory, name),
             "application/octet-stream",
           ),
@@ -73,7 +74,7 @@ async function stage(directory) {
   written += Number(
     await putImmutable(
       inventory,
-      "references/" + references,
+      referenceKey(references),
       refPath,
       "application/json",
     ),

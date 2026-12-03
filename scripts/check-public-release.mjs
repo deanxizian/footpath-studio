@@ -31,6 +31,7 @@ if (history) {
     if (
       version.format !== "footpath-studio-public-v1" ||
       version.dataOrigin !== origin ||
+      version.storageLayout !== "flat" ||
       version.revision !== manifest.revision ||
       version.index !== manifest.index ||
       version.references !== manifest.references ||

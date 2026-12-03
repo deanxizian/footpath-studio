@@ -40,18 +40,19 @@ async function fetchArchive(asset) {
     )
       return archive;
   } catch {}
+  if (
+    asset.url.startsWith(
+      "https://github.com/deanxizian/footpath-studio/releases/download/",
+    )
+  )
+    throw new Error(
+      "Monthly download retired. Restore the current history from R2, or supply the verified local package at " +
+        archive,
+    );
   console.log(`Downloading ${parts.at(-1)}…`);
   const partial = archive + ".partial";
   try {
-    // The archived manifests retain their original GitHub URLs and checksums.
-    const archived = asset.url.startsWith(
-      "https://github.com/deanxizian/footpath-studio/releases/download/",
-    );
-    const url = archived
-      ? "https://footpath-data.deanxi.xyz/archive/github-releases/" +
-        parts.slice(-2).join("/")
-      : asset.url;
-    const response = await fetch(url, {
+    const response = await fetch(asset.url, {
       signal: AbortSignal.timeout(15 * 60 * 1000),
     });
     if (!response.ok || !response.body)
