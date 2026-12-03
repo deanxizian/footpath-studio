@@ -35,9 +35,9 @@ pnpm preview
 
 ## 公开历史数据
 
-维护者 deanxizian 已同意公开自己的历史 Footpath。数据包括足部坐标、时间、活动名称、距离及速度。当前记录数见 [R2 历史清单](https://footpath-data.deanxi.xyz/history/current.json)。
+维护者 deanxizian 已同意公开自己的历史 Footpath。数据包括足部坐标、时间、活动名称、距离及速度。当前记录数见 [R2 历史清单](https://footpath-data.deanxi.xyz/current.json)。
 
-历史数据保存在 Cloudflare R2。浏览器按需读取总索引、所选跑步的完整轨迹和预先计算的三维基准。Vercel 部署只携带应用和版本文件。早期月份包、历次修订和原发布说明可以从 [旧 Release 归档](https://footpath-data.deanxi.xyz/archive/github-releases/index.json) 获取。每个附件的 `url` 指向 R2，`sha256` 可校验下载内容。
+每次跑步的轨迹、总索引、三维基准和数据版本清单都直接保存在 R2 桶根目录。浏览器按需读取所选跑步，Vercel 部署只携带应用和版本文件。需要离线分析时，可以[下载历史并在本机按月打包](docs/deployment.md#在本机按月打包)。
 
 ```sh
 # 从维护者仓库构建自包含的历史站

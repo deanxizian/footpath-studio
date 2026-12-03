@@ -10,8 +10,9 @@ export async function fetchDataBytes(
     target.hash
   )
     throw new Error("数据地址不正确。");
+  const filename = target.pathname.slice("/data/".length);
   const source = dataOrigin
-    ? new URL(target.pathname, dataOrigin).href
+    ? new URL("/" + filename, dataOrigin).href
     : target.href;
   const response = await fetch(source);
   if (!response.ok)
@@ -21,7 +22,7 @@ export async function fetchDataBytes(
   const digest = Array.from(hash, (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  if (digest !== target.pathname.slice("/data/".length, -".bin".length))
+  if (digest !== filename.slice(0, -".bin".length))
     throw new Error("数据校验失败，请刷新重试。");
   return bytes;
 }

@@ -9,7 +9,7 @@ export const config = {
     ? [
         {
           source: "/data/:digest([a-f0-9]{64}).bin",
-          destination: `${origin}/data/:digest.bin`,
+          destination: `${origin}/:digest.bin`,
           permanent: false,
         },
       ]

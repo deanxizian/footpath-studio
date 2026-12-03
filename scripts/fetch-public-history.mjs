@@ -50,7 +50,7 @@ if (values.manifest || !origin) {
       if (!/^[a-f0-9]{64}\.bin$/.test(name))
         throw new Error("Invalid trajectory filename");
       const path = join(data, name);
-      const response = await fetch(origin + "/data/" + name, {
+      const response = await fetch(origin + "/" + name, {
         signal: AbortSignal.timeout(180000),
       });
       if (!response.ok || !response.body)

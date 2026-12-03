@@ -27,4 +27,4 @@
 
 发布格式使用 `data/version.json` 指向 gzip 压缩的索引。所有 `.bin` 文件以压缩字节的 SHA-256 命名，索引包含逐次统计行与几何文件地址。浏览器校验摘要后才解压，几何文件按需加载，最多缓存 3 次网络加载的跑步。
 
-R2 的 `history/current.json` 使用 `footpath-r2-history-v1` 格式，保存数据版本、记录数、索引名、基准文件名和轨迹算法版本。`history/snapshots/<SHA-256>.json` 保存该版本的相同字节，可用于重现。迁移前的月份清单使用 `footpath-studio-monthly-history-v2` 格式，旧月包按北京时间的跑步开始日期划分。月包与原始摘要可在 [历史归档](https://footpath-data.deanxi.xyz/archive/github-releases/index.json) 查询。
+R2 的 `current.json` 使用 `footpath-r2-history-v1` 格式，保存数据版本、记录数、索引名、基准摘要和轨迹算法版本。同一版本的清单字节保存在桶根目录的 `snapshot-<SHA-256>.json`。总索引和轨迹直接以 `<SHA-256>.bin` 存放，三维基准文件名为 `references-<SHA-256>.json`。索引内的 `/data/<SHA-256>.bin` 用于自包含站。通过 R2 分发时，取文件名从桶根目录读取。

@@ -51,7 +51,7 @@ python -m unittest discover -s tests/stryd -v
 
 给专用的 R2 Standard 桶绑定公共 HTTPS 域名，并为公开文件开启跨域 GET 和 HEAD。GitHub Actions 仓库变量 `FOOTPATH_R2_ORIGIN`、`R2_ACCOUNT_ID`、`R2_BUCKET` 分别填写公共源站、账户 ID 和桶名。仓库机密 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 使用仅具备该桶对象读写权限的 S3 访问密钥。Vercel 只使用公共变量 `FOOTPATH_R2_ORIGIN`。
 
-在 `main` 手动运行 `Daily Stryd Footpath` 并勾选 `r2_only`，可只从 R2 重建完整历史、校验所有轨迹并重算基准。已有且匹配的对象会跳过上传。该模式使用仓库只读权限及桶专用凭据，无需 Stryd 凭据。正常同步仅在数据或算法变化时才写 R2。首次使用自己的空桶时，先准备已授权的完整 `data/` 目录，再运行以下命令。
+在 `main` 手动运行 `Daily Stryd Footpath` 并勾选 `r2_only`，可只从 R2 重建完整历史、校验所有轨迹并重算基准。已有且匹配的对象会跳过上传。该模式使用仓库只读权限及桶专用凭据，无需 Stryd 凭据。正常同步仅在数据或算法变化时才写 R2。发布的轨迹、总索引、三维基准和版本清单均使用桶根目录。首次使用自己的空桶时，先准备已授权的完整 `data/` 目录，再运行以下命令。
 
 ```sh
 node scripts/publish-r2.mjs stage /path/to/data /tmp/footpath-candidate.json

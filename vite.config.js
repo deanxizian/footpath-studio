@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { buildTrajectoryReferences } from "./scripts/trajectory-references.mjs";
-import { r2Origin } from "./scripts/r2-snapshot.mjs";
+import { r2Origin, referenceKey } from "./scripts/r2-snapshot.mjs";
 import { TRAJECTORY_VERSION } from "./src/trajectory-model.js";
 
 export default defineConfig(async ({ command, mode }) => {
@@ -29,12 +29,9 @@ export default defineConfig(async ({ command, mode }) => {
     if (!/^[a-f0-9]{64}\.bin$/.test(version.index))
       throw new Error("Invalid history index");
     if (origin) {
-      if (
-        version.dataOrigin !== origin ||
-        !/^[a-f0-9]{64}\.json$/.test(version.references)
-      )
-        throw new Error("Invalid R2 trajectory reference");
-      referencePath = `${origin}/references/${version.references}`;
+      if (version.dataOrigin !== origin || version.storageLayout !== "flat")
+        throw new Error("Invalid R2 history layout");
+      referencePath = origin + "/" + referenceKey(version.references);
     } else
       referencePath = `/assets/trajectory-v${TRAJECTORY_VERSION}-${version.index.slice(0, -4)}.json`;
   }
