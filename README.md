@@ -11,7 +11,7 @@
 - 手动拖动范围条两端选择起止公里，默认全程；公里位置由片段速度累计并按总里程校准，以“≈”标注估算，基准和历史趋势保持独立。
 - 趋势与顶部共用所选天数，始终展示截至最近一次跑步的范围，切换活动不会移动趋势图；每次跑步一个点，悬停时两张图同步突出对应记录，叠加最近 5 次有效跑步的平均值。摘要使用范围内期初和期末各最多 5 次跑步均值，不引入更早周期的数据。
 - 包含所有配速、路面和跑鞋。页面直接加载同步历史，无导入、导出或重新开始入口。
-- 可选 GitHub Actions 每日抓取，每月一个 Release，自动更新网页，不产生数据 commit 或 PR。
+- 可选 GitHub Actions 每日抓取，将新轨迹写入 R2，自动更新网页，不产生数据 commit 或 PR。
 
 三维轨迹位于页面主区域，支持旋转、侧面、后方、俯视及左右脚镜像。坐标刻度和幅度以厘米（cm）显示，不等同于人体步幅或身体振幅。缺失值不补零，每侧每项至少需要 3 个有效片段。计算方法见 [分析口径](docs/analysis.md)。
 
@@ -35,19 +35,17 @@ pnpm preview
 
 ## 公开历史数据
 
-维护者 deanxizian 已同意公开自己的历史 Footpath。初始数据包含 **608 次跑步，2023-11-22 至 2026-09-15**；当前数量以 [最新数据目录](https://github.com/deanxizian/footpath-studio/releases/latest/download/published-history.json) 为准。数据包括足部坐标、时间、活动名称、距离、速度等运动元数据；不含登录会话或密钥。
+维护者 deanxizian 已同意公开自己的历史 Footpath。数据包括足部坐标、时间、活动名称、距离及速度。当前记录数见 [R2 历史清单](https://footpath-data.deanxi.xyz/history/current.json)。
 
-源码与约 1 GB 的历史数据分开保存。**每个月一个 [Release](https://github.com/deanxizian/footpath-studio/releases)**，例如 `footpath-2026-09`，按北京时间的跑步开始日期归档。打开某月 Release 后点击“下载本月最新 Footpath 数据”，即可取得当月索引和三维轨迹。不使用 Git LFS。
-
-最新月份的 Release 还保存网站总目录与总索引。构建和打包时自动识别当前 GitHub 仓库，读取该仓库的最新目录，按照固定附件 URL、大小和 SHA-256 下载并验证数据。浏览器按需加载所选跑步的完整轨迹；历史基准使用预先计算的逐次平均轨迹，切换范围无需下载该范围内的所有原始文件。维护者站从 Cloudflare R2 按需读取总索引、三维轨迹和基准。GitHub 月度归档可用于独立重建，Vercel 部署只携带网页和版本指针。
+历史数据保存在 Cloudflare R2。浏览器按需读取总索引、所选跑步的完整轨迹和预先计算的三维基准。Vercel 部署只携带应用和版本文件。早期月份包、历次修订和原发布说明可以从 [旧 Release 归档](https://footpath-data.deanxi.xyz/archive/github-releases/index.json) 获取。每个附件的 `url` 指向 R2，`sha256` 可校验下载内容。
 
 ```sh
-# 从当前公开的月份 Releases 构建历史站
+# 从维护者仓库构建自包含的历史站
 pnpm build:history
 pnpm preview
 ```
 
-`Daily Stryd Footpath` Action 每天北京时间 **03:30** 使用 Secrets 中的账号密码登录并检查已上传的 Footpath，也可以手动运行。登录令牌只保留在本次运行内存中；Cache 只保存可重建的抓取进度。有变化时先校验并发布 R2 快照，再更新对应月份 Release 和网站目录，最后通过 Vercel Deploy Hook 发布网页。没有变化时，通常只检查同步状态；如果上次部署未完成，会重试部署。**数据自动化不创建 commit、分支或 PR**；应用代码的更改仍通过 PR、CI 与代码审查。配置方法见 [自动抓取](docs/stryd-sync.md)。
+`Daily Stryd Footpath` 按北京时间 **03:30** 每日检查新数据。发生新增或修订时，工作流先发布并校验 R2 对象，最后切换历史清单，通过 Vercel Deploy Hook 刷新网页。GitHub Actions 只需仓库读取权限。应用代码通过 PR、CI 和代码审查合并。配置见 [每日自动抓取](docs/stryd-sync.md)。
 
 ## 项目目录
 

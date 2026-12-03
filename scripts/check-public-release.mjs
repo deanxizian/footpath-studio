@@ -32,6 +32,8 @@ if (history) {
       version.format !== "footpath-studio-public-v1" ||
       version.dataOrigin !== origin ||
       version.revision !== manifest.revision ||
+      version.index !== manifest.index ||
+      version.references !== manifest.references ||
       !/^[a-f0-9]{64}\.json$/.test(version.references) ||
       !/^[a-f0-9]{64}\.bin$/.test(version.index)
     )
@@ -55,5 +57,5 @@ if (tracked.some((path) => prohibited.test(path)))
     "Local data or credentials must not enter the source repository",
   );
 console.log(
-  `Public build verified (${history ? "verified monthly Release snapshot" : "synthetic demo"}).`,
+  `Public build verified (${history ? "verified history snapshot" : "synthetic demo"}).`,
 );
