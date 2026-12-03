@@ -1,0 +1,39 @@
+name: Migrate Footpath R2 layout
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Prepare root objects or retire the audited legacy layout'
+        type: choice
+        options: [prepare, cleanup]
+        required: true
+      archive_digest:
+        description: 'Cleanup only: SHA-256 of the independently audited release inventory'
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: stryd-daily-sync
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: node scripts/migrate-r2-layout.mjs
+        env:
+          OPERATION: ${{ inputs.operation }}
+          ARCHIVE_DIGEST: ${{ inputs.archive_digest }}
+          FOOTPATH_R2_ORIGIN: ${{ vars.FOOTPATH_R2_ORIGIN }}
+          STRYD_SITE_URL: ${{ vars.STRYD_SITE_URL }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
