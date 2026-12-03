@@ -1,6 +1,6 @@
 // One-time migration of the maintainer's verified legacy R2 inventory.
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
@@ -144,7 +144,33 @@ async function remove(keys) {
   }
 }
 
-async function cleanup(inventory) {
+// Older open tabs still request these public URLs directly. Identical bytes alone
+// cannot distinguish a working rewrite from the old object we are about to retire.
+async function checkLegacyUrl(inventory, key, target) {
+  const root = await s3("head-object", ["--key", target]);
+  const rootDate = new Date(root.LastModified).toUTCString();
+  if (inventory.has(key)) {
+    const old = await s3("head-object", ["--key", key]);
+    if (new Date(old.LastModified).toUTCString() === rootDate)
+      throw new Error("Cannot distinguish the root copy from " + key);
+  }
+  const response = await fetch(origin + "/" + key + "?cutover=" + Date.now(), {
+    method: "HEAD",
+    cache: "no-store",
+    headers: { Origin: site, "Accept-Encoding": "identity" },
+    signal: AbortSignal.timeout(60000),
+  });
+  if (
+    !response.ok ||
+    response.headers.get("etag") !== root.ETag ||
+    response.headers.get("last-modified") !== rootDate ||
+    !["*", site].includes(response.headers.get("access-control-allow-origin"))
+  )
+    throw new Error(
+      "Configure the public legacy URL to serve the root object: " + key,
+    );
+}
+async function cleanup(inventory, temp) {
   if (process.env.ARCHIVE_DIGEST !== archiveHash)
     throw new Error("Supply the SHA-256 of the audited release inventory");
   const descriptorBytes = await read(origin + "/current.json");
@@ -181,6 +207,12 @@ async function cleanup(inventory) {
     )
       throw new Error("A trajectory from the retired archives is missing");
   }
+  await checkLegacyUrl(inventory, "data/" + auditedCatalog, auditedCatalog);
+  await checkLegacyUrl(
+    inventory,
+    "references/" + descriptor.references,
+    "references-" + descriptor.references,
+  );
   const allowed = new Set();
   if (inventory.has(archiveIndex)) {
     const bytes = await read(origin + "/" + archiveIndex);
@@ -207,7 +239,9 @@ async function cleanup(inventory) {
       verifyPair(row, inventory.get(target));
       allowed.add(key);
     } else if (key === legacyHead) {
-      const bytes = await read(origin + "/" + key);
+      const file = join(temp, "legacy-current.json");
+      await s3("get-object", ["--key", key, file]);
+      const bytes = await readFile(file);
       if (
         !matches(row, bytes) ||
         !matches(
@@ -243,7 +277,7 @@ const temp = await mkdtemp(join(tmpdir(), "footpath-flat-"));
 try {
   const inventory = await objectInventory("");
   if (process.env.OPERATION === "prepare") await prepare(inventory, temp);
-  else if (process.env.OPERATION === "cleanup") await cleanup(inventory);
+  else if (process.env.OPERATION === "cleanup") await cleanup(inventory, temp);
   else throw new Error("Choose prepare or cleanup");
 } finally {
   await rm(temp, { recursive: true, force: true });
