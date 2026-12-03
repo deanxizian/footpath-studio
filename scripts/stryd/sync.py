@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch authorized Stryd uploads; update monthly Releases without changing Git."""
+"""Fetch authorized Stryd uploads; update R2 without changing Git."""
 import datetime as dt
 import gzip
 import json
@@ -15,7 +15,7 @@ import time
 from checkpoints import load_checks, save_checks
 from client import Stryd, SyncError, UTC, numeric_id
 from github import GitHub
-from publication import latest_manifest, publish, deploy_site
+from publication import deploy_site
 from transform import FIELDS, SITE_FORMAT, TRANSFORM_VERSION, compact, compress, digest, median, pack_run, store_data
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -154,53 +154,61 @@ def main():
     checkout = os.environ.get('GITHUB_SHA') or subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     check_main = lambda: require_current_main(github, checkout)
     check_main()
-    # Cache is optional progress only. Every run creates its own in-memory
-    # session, so a lost cache never requires exporting a browser login again.
+    if not os.environ.get('FOOTPATH_R2_ORIGIN'):
+        raise SyncError('Configure FOOTPATH_R2_ORIGIN before synchronizing')
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    baseline_file = WORK / 'baseline.json'
+    history = WORK / 'history'
+    audit = sys.argv[1:] == ['--r2-only']
+    if sys.argv[1:] and not audit:
+        raise SyncError('Unsupported sync argument')
+    target = history if audit else WORK / 'catalog'
+    node('scripts/fetch-public-history.mjs', '--target', str(target), '--state', str(baseline_file),
+         *([] if audit else ['--catalog-only']))
+    baseline = json.loads(baseline_file.read_text())
+
+    def publish_history():
+        candidate = WORK / 'candidate.json'
+        check_main()
+        node('scripts/publish-r2.mjs', 'stage', str(history / 'data'), str(candidate), r2=True)
+        check_main()
+        node('scripts/publish-r2.mjs', 'activate', baseline['snapshotId'], str(candidate), r2=True)
+        return json.loads(candidate.read_text())
+
+    if audit:
+        publish_history()
+        return 0
     state = load_checks(CHECKS)
     stryd = Stryd.login(os.environ.get('STRYD_EMAIL'), os.environ.get('STRYD_PASSWORD'))
     print('Stryd password login succeeded; session remains in memory.', flush=True)
     if os.environ.get('REFRESH_SESSION') == 'true':
         stryd.refresh()
         print('Stryd in-memory session refresh verified.', flush=True)
-    baseline = latest_manifest(github)
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
-    baseline_file = WORK / 'baseline.json'
-    baseline_file.write_text(json.dumps(baseline))
-    catalog = WORK / 'catalog'
-    node('scripts/fetch-public-history.mjs', '--manifest', str(baseline_file), '--target', str(catalog), '--catalog-only')
     updates = WORK / 'updates'
     updates.mkdir()
     try:
-        result = synchronize(stryd, state, read_history(catalog / 'data'), updates,
+        result = synchronize(stryd, state, read_history(target / 'data'), updates,
             maximum, os.environ.get('RECHECK_ALL') == 'true')
     finally:
         try:
             save_checks(CHECKS, state)
         except (OSError, ValueError):
             print('Check progress could not be cached; the next run will rebuild it.', flush=True)
-    if result['new'] or result['revised']:
-        history = WORK / 'history'
-        node('scripts/fetch-public-history.mjs', '--manifest', str(baseline_file), '--target', str(history))
-        apply_updates(history / 'data', updates)
-        output = WORK / 'publication'
-        node('scripts/pack-public-history.mjs', '--source', str(history), '--output', str(output))
-        manifest = json.loads((output / 'published-history.json').read_text())
-        check_main()
-        if os.environ.get('FOOTPATH_R2_ORIGIN'):
-            node('scripts/publish-r2.mjs', str(output / 'published-history.json'), str(history / 'data'), r2=True)
-        check_main()
-        result['release'] = publish(github, manifest, output, checkout, before_discovery=check_main)
-        baseline = manifest
+    if result['new'] or result['revised'] or baseline['needsReferenceUpdate']:
+        node('scripts/fetch-public-history.mjs', '--snapshot', baseline['snapshotId'],
+             '--target', str(history), '--state', str(WORK / 'pinned.json'))
+        if result['new'] or result['revised']:
+            apply_updates(history / 'data', updates)
+        baseline = publish_history()
+        result['r2'] = 'published'
     else:
-        if os.environ.get('FOOTPATH_R2_ORIGIN'):
-            node('scripts/publish-r2.mjs', str(baseline_file), r2=True)
-        result['release'] = None
+        result['r2'] = 'current'
     deployment_failed = False
     try:
         check_main()
         result['deployment'] = deploy_site(baseline['revision'], os.environ.get('VERCEL_DEPLOY_HOOK'),
-            os.environ.get('STRYD_SITE_URL'))
+            os.environ.get('STRYD_SITE_URL'), expected_files={k: baseline[k] for k in ('index', 'references')})
     except SyncError as error:
         deployment_failed = True
         result['deployment'] = str(error)
@@ -212,7 +220,7 @@ def main():
         f'- New / revised / unchanged: {result["new"]} / {result["revised"]} / {result["unchanged"]}.',
         f'- Archived total: {result["total"]}; not archived: {result["not_archived"]}.',
         f'- Pending processing: {result["pending"]}; remaining checks: {result["remaining"]}; failures: {len(result["failed"])}.',
-        f'- Monthly Release: {result["release"] or "No data change."}',
+        f'- R2 snapshot: {result["r2"]}.',
         f'- Website: {result["deployment"]}. No commits or pull requests created.',
         '- Schedule: daily at 03:30 Asia/Shanghai (19:30 UTC).', '']
     if os.environ.get('GITHUB_STEP_SUMMARY'):

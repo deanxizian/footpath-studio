@@ -1,56 +1,81 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { headCondition } from "../scripts/r2-store.mjs";
 import {
   r2Origin,
+  readSnapshot,
+  sha256Bytes,
   snapshotKey,
   validateSnapshot,
 } from "../scripts/r2-snapshot.mjs";
-import { TRAJECTORY_VERSION } from "../src/trajectory-model.js";
-
-const index = "a".repeat(64),
-  catalog = "b".repeat(64);
-const manifest = {
-  format: "footpath-studio-monthly-history-v2",
-  revision: "c".repeat(64),
-  runCount: 2,
-  catalog: {
-    sha256: catalog,
-    url: `https://github.com/example/studio/releases/download/footpath-2026-11/footpath-catalog-${index}.tar`,
-  },
-};
+const origin = "https://data.test";
 const snapshot = {
-  format: "footpath-r2-snapshot-v1",
-  index: `${index}.bin`,
-  references: `${"d".repeat(64)}.json`,
-  trajectoryVersion: TRAJECTORY_VERSION,
-  revision: manifest.revision,
-  runCount: 2,
-  catalogSha256: catalog,
+  format: "footpath-r2-history-v1",
+  revision: "a".repeat(64),
+  index: "b".repeat(64) + ".bin",
+  references: "c".repeat(64) + ".json",
+  trajectoryVersion: 2,
+  runCount: 1,
 };
-test("R2 deployment selects the exact Release catalog and reference algorithm", () => {
-  assert.equal(
-    snapshotKey(manifest),
-    `snapshots/v${TRAJECTORY_VERSION}/${catalog}.json`,
+test("R2 current and pinned snapshots can be read without a repository or Releases", async () => {
+  const bytes = JSON.stringify(snapshot) + "\n";
+  const id = sha256Bytes(bytes);
+  const requested = [];
+  const get = async (url) => {
+    requested.push(url);
+    return new Response(bytes);
+  };
+  assert.deepEqual(await readSnapshot(origin, undefined, get), {
+    ...snapshot,
+    snapshotId: id,
+  });
+  assert.deepEqual(await readSnapshot(origin, id, get), {
+    ...snapshot,
+    snapshotId: id,
+  });
+  assert.ok(requested[0].startsWith(origin + "/history/current.json?check="));
+  assert.equal(requested[1], origin + "/" + snapshotKey(id));
+  await assert.rejects(readSnapshot(origin, "d".repeat(64), get), /checksum/);
+  await assert.rejects(readSnapshot(origin, "../latest", get), /snapshot ID/);
+  await assert.rejects(
+    readSnapshot(origin, id, async () => new Response("", { status: 404 })),
+    /404/,
   );
-  assert.equal(validateSnapshot(snapshot, manifest), snapshot);
+});
+test("rejects malformed history or absolute data paths", () => {
   for (const change of [
-    { index: catalog + ".bin" },
-    { trajectoryVersion: 0 },
-    { catalogSha256: index },
-    { runCount: 3 },
-    { revision: index },
+    { revision: null },
+    { revision: [snapshot.revision] },
+    { index: "../" + snapshot.index },
     { references: "https://elsewhere.test/refs.json" },
+    { trajectoryVersion: 0 },
+    { runCount: 0 },
   ])
-    assert.throws(() => validateSnapshot({ ...snapshot, ...change }, manifest));
+    assert.throws(() => validateSnapshot({ ...snapshot, ...change }));
+});
+test("concurrent or retried publishers cannot overwrite a different current version", () => {
+  assert.deepEqual(headCondition("before", "before", "after", '"etag"'), [
+    "--if-match",
+    '"etag"',
+  ]);
+  assert.equal(headCondition("before", "after", "after", '"etag"'), null);
+  assert.throws(
+    () => headCondition("before", "newer", "after", '"etag"'),
+    /advanced/,
+  );
+  assert.throws(
+    () => headCondition("before", "before", "after", null),
+    /advanced/,
+  );
 });
 test("only bare HTTPS origins can deliver a remote snapshot", () => {
   assert.equal(r2Origin(""), null);
-  assert.equal(r2Origin("https://data.test/"), "https://data.test");
-  for (const value of [
+  assert.equal(r2Origin(origin + "/"), origin);
+  for (const url of [
     "ftp://data.test",
     "https://user@data.test",
     "https://data.test/path",
     "https://data.test?secret=1",
   ])
-    assert.throws(() => r2Origin(value));
+    assert.throws(() => r2Origin(url));
 });

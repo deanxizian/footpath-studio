@@ -1,17 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fetchPublishedHistory, resolveRepository } from "./history-source.mjs";
 import { r2Origin, readSnapshot } from "./r2-snapshot.mjs";
+import { TRAJECTORY_VERSION } from "../src/trajectory-model.js";
 
 const origin = r2Origin(process.env.FOOTPATH_R2_ORIGIN);
 if (!origin) {
   await import("./fetch-public-history.mjs");
 } else {
   const root = resolve(import.meta.dirname, "..");
-  const manifest = await fetchPublishedHistory(
-    resolveRepository({ cwd: root }),
-  );
-  const snapshot = await readSnapshot(origin, manifest);
+  const snapshot = await readSnapshot(origin);
+  if (snapshot.trajectoryVersion !== TRAJECTORY_VERSION)
+    throw new Error(
+      "Rebuild the R2 trajectory references for this algorithm version",
+    );
   const directory = join(root, ".cache/r2-site/data");
   await mkdir(directory, { recursive: true });
   await writeFile(
@@ -26,9 +27,11 @@ if (!origin) {
   );
   await writeFile(
     join(root, ".cache/published-history.json"),
-    JSON.stringify(manifest),
+    JSON.stringify(snapshot),
   );
   console.log(
-    `R2 snapshot ready: ${snapshot.runCount} runs; deploying the version pointer.`,
+    "R2 snapshot ready: " +
+      snapshot.runCount +
+      " runs; deploying the version pointer.",
   );
 }
