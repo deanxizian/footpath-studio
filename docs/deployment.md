@@ -39,7 +39,7 @@ Hook 地址只保存在 Repository Secret `VERCEL_DEPLOY_HOOK` 中，不放入�
 
 ### 部署保留
 
-维护者项目在 Vercel 的 **Settings → Build and Deployment → Deployment Retention Policy** 中设置：取消、失败和预览部署保留 **1 天**，生产部署保留 **1 天**。此设置保存在 Vercel 项目中，fork 本仓库不会继承。
+维护者的 Footpath Studio 项目采用 Vercel Hobby 和所在团队的默认期限，已取消、失败、预发布和生产部署均保留 **30 天**。可以在项目的 **Settings → Build and Deployment → Deployment Retention Policy** 查看或调整。
 
 保留期限不是部署数量上限。Vercel 对最近的部署、当前生产域名和活跃分支等存在[保留例外](https://vercel.com/docs/deployment-retention#exceptions-to-the-retention-policy)，自动回收也存在延迟。启用 R2 后，新历史站部署仅包含应用和版本指针。大型旧部署按平台保留规则轮换。
 
