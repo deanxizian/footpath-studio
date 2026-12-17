@@ -13,8 +13,8 @@ import {
 } from "./history-files.mjs";
 import { ANALYSIS_VERSION } from "../src/site-data.js";
 import { TRAJECTORY_VERSION } from "../src/trajectory-model.js";
-import { resolveRepository } from "./history-source.mjs";
-import { r2Origin, readSnapshot } from "./r2-snapshot.mjs";
+import { resolveHistoryOrigin } from "./history-source.mjs";
+import { readSnapshot } from "./r2-snapshot.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const { values } = parseArgs({
@@ -26,12 +26,7 @@ const { values } = parseArgs({
     "catalog-only": { type: "boolean" },
   },
 });
-const origin =
-  r2Origin(process.env.FOOTPATH_R2_ORIGIN) ??
-  (resolveRepository({ cwd: root }).toLowerCase() ===
-  "deanxizian/footpath-studio"
-    ? "https://footpath-data.deanxi.xyz"
-    : null);
+const origin = resolveHistoryOrigin({ cwd: root });
 if (values.manifest || !origin) {
   // Preserve pinned monthly imports and self-contained builds for existing forks.
   if (values.snapshot || values.state)

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { validatePublishedHistory } from "./monthly-history.mjs";
+import { r2Origin } from "./r2-snapshot.mjs";
 
 function validateRepository(repository) {
   if (
@@ -64,6 +65,15 @@ export function resolveRepository({
     );
   }
   return repositoryFromRemote(origin);
+}
+
+export function resolveHistoryOrigin({ env = process.env, cwd } = {}) {
+  const configured = r2Origin(env.FOOTPATH_R2_ORIGIN);
+  if (configured) return configured;
+  const repository = resolveRepository({ env, cwd });
+  return repository.toLowerCase() === "deanxizian/footpath-studio"
+    ? "https://footpath.deanxi.xyz"
+    : null;
 }
 
 export function validateSourceManifest(manifest, repository) {
