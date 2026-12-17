@@ -35,7 +35,7 @@ pnpm preview
 
 ## 公开历史数据
 
-维护者 deanxizian 已同意公开自己的历史 Footpath。数据包括足部坐标、时间、活动名称、距离及速度。当前记录数见 [R2 历史清单](https://footpath-data.deanxi.xyz/current.json)。
+维护者 deanxizian 已同意公开自己的历史 Footpath。数据包括足部坐标、时间、活动名称、距离及速度。当前记录数见 [R2 历史清单](https://footpath.deanxi.xyz/current.json)。
 
 跑步数据和分析结果直接保存在 R2 桶根目录。首页读取预计算的分析索引，切换跑步时读取该次的明细，选取公里区间时再读取原始三维轨迹。Vercel 部署只携带应用和版本文件。需要离线分析时，可以[下载历史并在本机按月打包](docs/deployment.md#在本机按月打包)。
 
