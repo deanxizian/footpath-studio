@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   fetchPublishedHistory,
   repositoryFromRemote,
+  resolveHistoryOrigin,
   resolveRepository,
   validateSourceManifest,
 } from "../scripts/history-source.mjs";
@@ -72,6 +73,21 @@ test("public discovery refuses other repositories, credential drafts, and mismat
     );
   assert.throws(() =>
     validateSourceManifest({ ...manifest, latestMonth: "2026-10" }, repository),
+  );
+});
+
+test("only the upstream repository defaults to the Footpath R2 domain", () => {
+  const env = { GITHUB_REPOSITORY: "DeanXizian/Footpath-Studio" };
+  assert.equal(resolveHistoryOrigin({ env }), "https://footpath.deanxi.xyz");
+  assert.equal(
+    resolveHistoryOrigin({ env: { GITHUB_REPOSITORY: repository } }),
+    null,
+  );
+  assert.equal(
+    resolveHistoryOrigin({
+      env: { ...env, FOOTPATH_R2_ORIGIN: "https://custom.example.test/" },
+    }),
+    "https://custom.example.test",
   );
 });
 
