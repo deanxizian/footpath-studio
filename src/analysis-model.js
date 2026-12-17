@@ -1,10 +1,10 @@
-import { METRICS } from "./trends.js";
+import { METRICS, MIN_SAMPLES, percentile } from "./trends.js";
 import { CENTIMETERS_PER_METER } from "./model.js";
 
 export const DAY = 86400;
 export const BASELINE_DAYS = 90;
 export const BASELINE_WINDOWS = [30, 60, 90, 180, 365];
-export const MIN_OBSERVATIONS = 3;
+export const MIN_OBSERVATIONS = MIN_SAMPLES;
 // Keep archive values and calculations in meters; convert only display text.
 export const ANALYSIS_METRICS = METRICS.map((metric) =>
   metric.unit === "m"
@@ -21,14 +21,6 @@ const mean = (values) =>
   values.length
     ? values.reduce((sum, value) => sum + value, 0) / values.length
     : null;
-function percentile(sorted, p) {
-  if (!sorted.length) return null;
-  const i = (sorted.length - 1) * p;
-  return (
-    sorted[Math.floor(i)] +
-    (sorted[Math.ceil(i)] - sorted[Math.floor(i)]) * (i % 1)
-  );
-}
 
 // Extreme outliers only. A zero IQR or fewer than eight samples does not
 // provide enough spread information to reject observations automatically.

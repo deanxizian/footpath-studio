@@ -5,12 +5,9 @@ import gzip
 import hashlib
 import json
 import math
-from pathlib import Path
 
 from client import SyncError, CHINA
 
-ROOT = Path(__file__).resolve().parent
-DATA = ROOT / '.unused'
 FIELDS = ['index', 'side', 'time', 'speed', 'xSpan', 'ySpan', 'zSpan', 'groundContactTime', 'strideTime']
 KEEP = ['side', 'timestamp', 'timestamp_frac', 'speed', 'power', 'ground_contact_time', 'stride_time', 'sample_freq']
 TRANSFORM_VERSION = 2
@@ -30,7 +27,7 @@ def compress(data):
     return zipped[:9] + b'\xff' + zipped[10:]
 
 
-def store_data(data, directory=DATA):
+def store_data(data, directory):
     name = digest(data) + '.bin'
     (directory / name).write_bytes(data)
     return name
@@ -48,10 +45,17 @@ def positive(value):
     return value if isinstance(value, (int, float)) and math.isfinite(value) and value > 0 else None
 
 
-def pack_run(record, raw_bytes, directory=DATA):
+def pack_run(record, raw_bytes, directory):
     if digest(raw_bytes) != record['raw_sha256']:
         raise SyncError('Original archive checksum failed')
-    raw = json.loads(raw_bytes, parse_int=lambda s: -0.0 if s == '-0' else int(s))
+    try:
+        raw = json.loads(raw_bytes, parse_int=lambda s: -0.0 if s == '-0' else int(s))
+    except ValueError:
+        raise SyncError('Footpath storage returned invalid JSON') from None
+    if not isinstance(raw, dict):
+        raise SyncError('Invalid Footpath response')
+    if not raw.get('foot_data_list'):
+        return None  # Stryd may publish a link before its samples are ready.
     activity = record['activity']
     if abs(raw['timestamp'] - activity['timestamp']) >= 60:
         raise SyncError('Activity and Footpath timestamps do not match')
@@ -65,8 +69,6 @@ def pack_run(record, raw_bytes, directory=DATA):
         rows.append([index, segment['side'], timestamp, positive(segment.get('speed')), *spans,
             positive(segment.get('ground_contact_time')), positive(segment.get('stride_time'))])
         segments.append({**{name: segment.get(name) for name in KEEP}, 'points': points})
-    if not rows:
-        raise SyncError('Empty Footpath cannot be published')
     start, end = min(r[2] for r in rows), max(r[2] for r in rows)
     title = dt.datetime.fromtimestamp(start, CHINA).strftime('%Y-%m-%d') + ' · ' + (activity.get('name') or '跑步')
     packed = compact({'format': 'footpath-studio-v1', 'title': title, 'segments': segments})

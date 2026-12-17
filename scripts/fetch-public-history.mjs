@@ -1,17 +1,16 @@
 import { createWriteStream } from "node:fs";
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
-import { readHistoryIndex, sha256, verifyHistory } from "./history-files.mjs";
+import {
+  historyFiles,
+  readHistoryIndex,
+  restoreHistory,
+  sha256,
+  verifyHistory,
+} from "./history-files.mjs";
 import { ANALYSIS_VERSION } from "../src/site-data.js";
 import { TRAJECTORY_VERSION } from "../src/trajectory-model.js";
 import { resolveHistoryOrigin } from "./history-source.mjs";
@@ -37,10 +36,8 @@ if (values.manifest || !origin) {
   const snapshot = await readSnapshot(origin, values.snapshot);
   const target = resolve(root, values.target ?? "public-history");
   const state = resolve(root, values.state ?? ".cache/published-history.json");
-  await mkdir(dirname(target), { recursive: true });
-  const work = await mkdtemp(join(dirname(target), ".footpath-restore-"));
-  const data = join(work, "data");
-  try {
+  await restoreHistory(target, state, async (work) => {
+    const data = join(work, "data");
     await mkdir(data);
     const download = async (name) => {
       if (!/^[a-f0-9]{64}\.bin$/.test(name))
@@ -76,12 +73,8 @@ if (values.manifest || !origin) {
     )
       throw new Error("R2 index and snapshot disagree");
     if (!values["catalog-only"]) {
-      const names = new Set();
-      for (const run of history.runs) {
-        if (!/^\/data\/[a-f0-9]{64}\.bin$/.test(run.packedUrl))
-          throw new Error("Invalid R2 run URL");
-        names.add(run.packedUrl.slice(6));
-      }
+      const names = historyFiles(snapshot.index, history.runs);
+      names.delete("version.json");
       names.delete(snapshot.index);
       const files = [...names];
       for (let i = 0; i < files.length; i += 8) {
@@ -93,38 +86,15 @@ if (values.manifest || !origin) {
       }
       await verifyHistory(data, snapshot);
     }
-    // Replace only an existing history export, preserving other directories.
-    const previous = await readdir(target).catch((error) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    if (previous && previous.some((name) => name !== "data"))
-      throw new Error("Target contains files outside the history export");
-    if (previous?.includes("data")) {
-      const names = await readdir(join(target, "data"));
-      if (!names.every((n) => /^(?:version\.json|[a-f0-9]{64}\.bin)$/.test(n)))
-        throw new Error("Target contains files outside the history export");
-    }
-    if (previous) await rm(target, { recursive: true });
-    await rename(work, target);
-    await mkdir(dirname(state), { recursive: true });
-    await writeFile(
-      state,
+    return (
       JSON.stringify({
         ...snapshot,
         needsReferenceUpdate:
           snapshot.trajectoryVersion !== TRAJECTORY_VERSION ||
           snapshot.analysis?.version !== ANALYSIS_VERSION,
-      }) + "\n",
+      }) + "\n"
     );
-    console.log(
-      "Verified R2 " +
-        (values["catalog-only"] ? "catalog" : "history") +
-        ": " +
-        snapshot.runCount +
-        " runs.",
-    );
-  } finally {
-    await rm(work, { recursive: true, force: true });
-  }
+  });
+  const type = values["catalog-only"] ? "catalog" : "history";
+  console.log(`Verified R2 ${type}: ${snapshot.runCount} runs.`);
 }

@@ -55,6 +55,7 @@ test("linked cameras preserve destination center and copy relative pan, directio
     center: new Vector3(-10, -20, -30),
     controls: { target: new Vector3() },
     camera: new OrthographicCamera(),
+    requestRender() {},
     updateLabelVisibility() {},
   };
   FootpathScene.prototype.copyCamera.call(destination, source);
@@ -72,12 +73,13 @@ function comparisonScene() {
   return Object.assign(Object.create(FootpathScene.prototype), {
     camera: new OrthographicCamera(-1, 1, 1, -1, 0.01, 100),
     controls: { target: new Vector3(), update() {}, enableDamping: true },
-    cloud: new Group(),
+    curves: new Group(),
     grid: new Group(),
-    selected: new Group(),
+    width: 800,
+    height: 500,
     visibleSides: { 1: true, 2: true },
-    opacity: 0,
     view: "3d",
+    requestRender() {},
     makeGrid() {},
     updateLabelVisibility() {},
   });
@@ -116,17 +118,18 @@ test("rear view looks forward and places the unmirrored left foot on screen left
   );
   scene.setView("back");
   assert.ok(scene.camera.getWorldDirection(new Vector3()).x > 0.99);
-  const leftGeometry = scene.cloud.children.find(
+  assert.equal(scene.curves.children.length, 2);
+  const leftGeometry = scene.curves.children.find(
     (line) => line.userData.side === 1,
   ).geometry;
-  const rightGeometry = scene.cloud.children.find(
+  const rightGeometry = scene.curves.children.find(
     (line) => line.userData.side === 2,
   ).geometry;
   const leftScreen = new Vector3()
-    .fromBufferAttribute(leftGeometry.getAttribute("position"), 1)
+    .fromBufferAttribute(leftGeometry.getAttribute("instanceEnd"), 0)
     .project(scene.camera);
   const rightScreen = new Vector3()
-    .fromBufferAttribute(rightGeometry.getAttribute("position"), 1)
+    .fromBufferAttribute(rightGeometry.getAttribute("instanceEnd"), 0)
     .project(scene.camera);
   const groundScreen = new Vector3(
     ...plotPoint([0, left[1], 0], 1, false),
@@ -149,10 +152,10 @@ test("rear view looks forward and places the unmirrored left foot on screen left
     scene.camera.lookAt(scene.controls.target);
     scene.camera.updateMatrixWorld();
     const leftOblique = new Vector3()
-      .fromBufferAttribute(leftGeometry.getAttribute("position"), 1)
+      .fromBufferAttribute(leftGeometry.getAttribute("instanceEnd"), 0)
       .project(scene.camera);
     const rightOblique = new Vector3()
-      .fromBufferAttribute(rightGeometry.getAttribute("position"), 1)
+      .fromBufferAttribute(rightGeometry.getAttribute("instanceEnd"), 0)
       .project(scene.camera);
     assert.ok(
       leftOblique.x < rightOblique.x,
@@ -165,6 +168,9 @@ test("scrubbing within fixed bounds preserves a manually positioned camera", () 
   const scene = comparisonScene();
   const data = comparisonData([-1, -0.1, 0], [0, 0.1, 0.3]);
   scene.setData(data, false, true);
+  const grid = new Group();
+  scene.grid.add(grid);
+  scene.setVisibleSides({ 1: false, 2: true });
   scene.view = "free";
   scene.camera.position.set(2, -4, 3);
   scene.camera.zoom = 1.5;
@@ -175,6 +181,11 @@ test("scrubbing within fixed bounds preserves a manually positioned camera", () 
     [-0.1, 0.1, 0.2],
   ];
   scene.setData(next, false, true);
+  assert.equal(scene.grid.children[0], grid);
+  assert.equal(scene.curves.children.length, 1);
+  assert.equal(scene.curves.children[0].visible, false);
+  scene.setVisibleSides({ 1: true, 2: true });
+  assert.equal(scene.curves.children[0].visible, true);
   assert.equal(scene.view, "free");
   assert.equal(scene.camera.zoom, 1.5);
   assert.deepEqual(scene.camera.position.toArray(), [2, -4, 3]);

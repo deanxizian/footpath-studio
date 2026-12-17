@@ -7,6 +7,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  symlink,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,10 +15,79 @@ import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
+  restoreHistory,
   verifyHistory,
   validateArchiveEntries,
   extractHistoryArchive,
 } from "../scripts/history-files.mjs";
+
+test("restore protects unrelated files and rolls back a failed state update", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "footpath-restore-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, "history");
+  const state = join(root, "state.json");
+  const version = join(target, "data", "version.json");
+  const prepare = (revision) => async (work) => {
+    const data = join(work, "data");
+    await mkdir(data);
+    const bytes = gzipSync(
+      JSON.stringify({
+        format: "footpath-studio-collection-v1",
+        runs: [{ id: revision, packedUrl: "/data/" + "b".repeat(64) + ".bin" }],
+      }),
+    );
+    const index = createHash("sha256").update(bytes).digest("hex") + ".bin";
+    await writeFile(join(data, index), bytes);
+    await writeFile(
+      join(data, "version.json"),
+      JSON.stringify({
+        format: "footpath-studio-public-v1",
+        index,
+        revision,
+      }),
+    );
+    return revision;
+  };
+  const readRevision = async () => JSON.parse(await readFile(version)).revision;
+  await restoreHistory(target, state, prepare("first"));
+  const note = join(target, "notes.txt");
+  await writeFile(note, "keep");
+  await assert.rejects(
+    restoreHistory(target, state, prepare("next")),
+    /outside/,
+  );
+  assert.equal(await readFile(note, "utf8"), "keep");
+  await rm(note);
+  const link = join(target, "data", "a".repeat(64) + ".bin");
+  await symlink(state, link);
+  await assert.rejects(
+    restoreHistory(target, state, prepare("next")),
+    /outside/,
+  );
+  await rm(link);
+  await writeFile(link, "unrelated");
+  await assert.rejects(
+    restoreHistory(target, state, prepare("next")),
+    /outside/,
+  );
+  assert.equal(await readFile(link, "utf8"), "unrelated");
+  await rm(link);
+  await assert.rejects(
+    restoreHistory(target, state, async (work) => {
+      await prepare("partial")(work);
+      throw new Error("Invalid archive");
+    }),
+    /Invalid archive/,
+  );
+  // A directory cannot be replaced by a state file.
+  await assert.rejects(restoreHistory(target, root, prepare("next")));
+  assert.equal(await readRevision(), "first");
+  assert.equal(await readFile(state, "utf8"), "first");
+  await restoreHistory(target, state, prepare("next"));
+  assert.equal(await readRevision(), "next");
+  assert.equal(await readFile(state, "utf8"), "next");
+  assert.deepEqual((await readdir(root)).sort(), ["history", "state.json"]);
+});
 
 test("history rejects corrupt geometry and unreferenced files", async () => {
   const directory = await mkdtemp(join(tmpdir(), "footpath-test-"));

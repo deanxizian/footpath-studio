@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 """Incrementally archive the account's uploaded Stryd Footpath records."""
 import datetime as dt
-import gzip
-import hashlib
 import json
-import os
 import re
-import sys
 import time
 import urllib.error
 import urllib.parse
@@ -221,5 +217,6 @@ class Stryd:
             return None
         if raw.status in (401, 403):
             raise SyncError('Footpath download was denied by storage')
-        as_json(raw, 'Footpath storage')
+        if raw.status != 200:
+            raise SyncError(f'Footpath storage returned HTTP {raw.status}')
         return raw

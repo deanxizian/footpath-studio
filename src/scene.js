@@ -3,12 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import {
-  COLORS,
-  CENTIMETERS_PER_METER,
-  lineSegmentPositions,
-  plotPoint,
-} from "./model.js";
+import { COLORS, CENTIMETERS_PER_METER, plotPoint } from "./model.js";
 
 const coordinateTick = (value) =>
   Number((value * CENTIMETERS_PER_METER).toFixed(2)).toString();
@@ -27,7 +22,7 @@ function disposeGroup(group) {
   group.clear();
 }
 
-function label(text, position, size = 0.028, dimension = "") {
+function label(text, position, dimension) {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 96;
@@ -47,7 +42,6 @@ function label(text, position, size = 0.028, dimension = "") {
     }),
   );
   sprite.position.set(...position);
-  sprite.scale.set((size * 256) / 96, size, 1);
   sprite.userData.axisLabel = true;
   sprite.userData.isAxisName = /^[XYZ](?: \(cm\))?$/.test(text);
   sprite.userData.dimension = dimension;
@@ -66,7 +60,6 @@ export class FootpathScene {
     this.labelDirection = new THREE.Vector3();
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
-      preserveDrawingBuffer: true,
       alpha: false,
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -81,33 +74,28 @@ export class FootpathScene {
     this.controls.maxZoom = 15;
     this.onInteract = () => {
       this.view = "free";
-      this.updateLabelVisibility("free");
       onInteract?.();
     };
     this.controls.addEventListener("start", this.onInteract);
-    this.cloud = new THREE.Group();
-    this.selected = new THREE.Group();
+    this.curves = new THREE.Group();
     this.grid = new THREE.Group();
-    this.scene.add(this.grid, this.cloud, this.selected);
-    this.materials = [];
-    this.markers = [];
+    this.scene.add(this.grid, this.curves);
     this.visibleSides = { 1: true, 2: true };
-    this.mirror = false;
-    this.mode = "overlay";
     this.view = "3d";
-    this.phase = 0;
-    this.opacity = 0.08;
+    // OrbitControls emits changes during damping, then stops when the view settles.
+    this.requestRender = () => {
+      if (this.frame != null) return;
+      this.frame = requestAnimationFrame(() => {
+        this.frame = null;
+        this.controls.update();
+        this.updateLabelScale();
+        this.renderer.render(this.scene, this.camera);
+      });
+    };
+    this.controls.addEventListener("change", this.requestRender);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
-    this.animate = () => {
-      if (this.disposed) return;
-      this.controls.update();
-      this.updateLabelScale();
-      this.renderer.render(this.scene, this.camera);
-      this.frame = requestAnimationFrame(this.animate);
-    };
     this.resize();
-    this.animate();
   }
 
   resize() {
@@ -120,9 +108,10 @@ export class FootpathScene {
     this.camera.bottom = -0.5;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height);
-    for (const material of this.materials)
-      material.resolution.set(this.width, this.height);
-    if (this.data) this.fit();
+    for (const line of this.curves.children)
+      line.material.resolution.set(this.width, this.height);
+    this.fit();
+    this.requestRender();
   }
 
   updateLabelScale() {
@@ -140,54 +129,61 @@ export class FootpathScene {
   }
 
   setData(data, mirror, preserveCamera = false) {
-    const previousBounds = preserveCamera ? this.box?.clone() : null;
-    this.data = data;
-    this.mirror = mirror;
-    disposeGroup(this.cloud);
-    disposeGroup(this.grid);
-    this.box = new THREE.Box3();
-    for (const segment of data.segments) {
-      for (const p of segment.points)
-        this.box.expandByPoint(
-          new THREE.Vector3(...plotPoint(p, segment.side, mirror)),
-        );
-    }
+    const box = new THREE.Box3();
     if (data.viewBounds) {
-      // Bounds use raw coordinates, with any optional overlay already included.
-      // Reorder the corners after the Y reflection, just like the plotted paths.
-      this.box.setFromPoints(
+      // Whole-run bounds already include any optional mirror. Reflect Y for display.
+      box.setFromPoints(
         [data.viewBounds.min, data.viewBounds.max].map(
           (point) => new THREE.Vector3(...plotPoint(point, 2, false)),
         ),
       );
     }
-    this.center = this.box.getCenter(new THREE.Vector3());
-    // Scrubbing keeps a fixed whole-run box; a different baseline may need
-    // a new center and zoom so that its full trajectory remains visible.
-    const keepCamera = previousBounds?.equals(this.box);
-    for (const side of [1, 2]) {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute(
-        "position",
-        new THREE.BufferAttribute(
-          lineSegmentPositions(data.segments, side, mirror),
-          3,
-        ),
+    disposeGroup(this.curves);
+    for (const segment of data.segments) {
+      const points = segment.points.map((p) =>
+        plotPoint(p, segment.side, mirror),
       );
-      const material = new THREE.LineBasicMaterial({
-        color: side === 1 ? COLORS.left : COLORS.right,
+      if (!data.viewBounds)
+        for (const point of points)
+          box.expandByPoint(new THREE.Vector3(...point));
+      const geometry = new LineGeometry();
+      geometry.setPositions(points.flat());
+      const material = new LineMaterial({
+        color:
+          segment.color ?? (segment.side === 1 ? COLORS.left : COLORS.right),
+        linewidth: segment.linewidth ?? 2.8,
         transparent: true,
-        opacity: this.opacity,
-        depthWrite: false,
+        opacity: segment.opacity ?? 0.96,
+        depthTest: false,
+        dashed: Boolean(segment.dashed),
+        dashSize: 0.018,
+        gapSize: 0.012,
       });
-      const lines = new THREE.LineSegments(geometry, material);
-      lines.userData.side = side;
-      this.cloud.add(lines);
+      material.resolution.set(this.width, this.height);
+      const line = new Line2(geometry, material);
+      if (segment.dashed) line.computeLineDistances();
+      line.userData.side = segment.side;
+      line.visible = this.visibleSides[segment.side];
+      line.renderOrder = 5;
+      this.curves.add(line);
     }
+    // Scrubbing usually changes only the curves. Keep the grid, pan and zoom.
+    if (preserveCamera && this.box?.equals(box)) {
+      this.requestRender();
+      return;
+    }
+    this.box = box;
+    this.center = box.getCenter(new THREE.Vector3());
+    disposeGroup(this.grid);
     this.makeGrid();
-    if (!keepCamera) this.setView(this.view === "free" ? "3d" : this.view);
-    else this.updateLabelVisibility();
-    this.applyVisibility();
+    this.setView(this.view === "free" ? "3d" : this.view);
+  }
+
+  setVisibleSides(sides) {
+    this.visibleSides = sides;
+    for (const line of this.curves.children)
+      line.visible = sides[line.userData.side];
+    this.requestRender();
   }
 
   makeGrid() {
@@ -236,31 +232,17 @@ export class FootpathScene {
     line([lower[0], 0, 0], [upper[0], 0, 0]);
     line([0, lower[1], 0], [0, upper[1], 0]);
     line([0, 0, lower[2]], [0, 0, upper[2] + gridStep * 0.25]);
-    const fontSize = extent * 0.045;
-    this.grid.add(
-      label("X (cm)", [upper[0] + gridStep * 0.3, 0, 0], fontSize * 1.3, "x"),
-    );
-    this.grid.add(
-      label("Y (cm)", [0, upper[1] + gridStep * 0.3, 0], fontSize * 1.3, "y"),
-    );
-    this.grid.add(
-      label("Z (cm)", [0, 0, upper[2] + gridStep * 0.45], fontSize * 1.3, "z"),
-    );
+    this.grid.add(label("X (cm)", [upper[0] + gridStep * 0.3, 0, 0], "x"));
+    this.grid.add(label("Y (cm)", [0, upper[1] + gridStep * 0.3, 0], "y"));
+    this.grid.add(label("Z (cm)", [0, 0, upper[2] + gridStep * 0.45], "z"));
     for (let z = gridStep; z <= upper[2] + 1e-8; z += gridStep) {
       line([0, 0, z], [gridStep * 0.1, 0, z]);
-      this.grid.add(
-        label(coordinateTick(z), [gridStep * 0.36, 0, z], fontSize, "z"),
-      );
+      this.grid.add(label(coordinateTick(z), [gridStep * 0.36, 0, z], "z"));
     }
     // All three axes use the same coordinate increment.
     for (let x = lower[0]; x <= upper[0] + 1e-8; x += gridStep) {
       this.grid.add(
-        label(
-          coordinateTick(x),
-          [x, lower[1] - gridStep * 0.23, 0],
-          fontSize,
-          "x",
-        ),
+        label(coordinateTick(x), [x, lower[1] - gridStep * 0.23, 0], "x"),
       );
     }
     for (let y = lower[1]; y <= upper[1] + 1e-8; y += gridStep) {
@@ -270,12 +252,7 @@ export class FootpathScene {
         y <= b.max.y + gridStep * 0.75
       )
         this.grid.add(
-          label(
-            coordinateTick(y),
-            [upper[0] + gridStep * 0.35, y, 0],
-            fontSize,
-            "y",
-          ),
+          label(coordinateTick(y), [upper[0] + gridStep * 0.35, y, 0], "y"),
         );
     }
   }
@@ -296,9 +273,8 @@ export class FootpathScene {
   }
 
   setView(view) {
-    if (!this.data) return;
+    if (!this.box) return;
     this.view = view;
-    this.updateLabelVisibility(view);
     // Clear the drag's remaining inertia before applying a fixed projection.
     const damping = this.controls.enableDamping;
     this.controls.enableDamping = false;
@@ -317,6 +293,7 @@ export class FootpathScene {
     this.controls.update();
     this.controls.enableDamping = damping;
     this.fit();
+    this.requestRender();
   }
 
   fit() {
@@ -347,69 +324,8 @@ export class FootpathScene {
     this.camera.updateProjectionMatrix();
   }
 
-  setSelected(indices) {
-    if (!this.data) return;
-    disposeGroup(this.selected);
-    this.materials = [];
-    this.markers = [];
-    for (const index of indices) {
-      const s = this.data.segments[index];
-      const color = s.color ?? (s.side === 1 ? COLORS.left : COLORS.right);
-      const geometry = new LineGeometry();
-      geometry.setPositions(
-        s.points.flatMap((p) => plotPoint(p, s.side, this.mirror)),
-      );
-      const material = new LineMaterial({
-        color,
-        linewidth: s.linewidth ?? 2.8,
-        transparent: true,
-        opacity: s.opacity ?? 0.96,
-        depthTest: false,
-        dashed: Boolean(s.dashed),
-        dashSize: 0.018,
-        gapSize: 0.012,
-      });
-      material.resolution.set(this.width, this.height);
-      this.materials.push(material);
-      const line = new Line2(geometry, material);
-      if (s.dashed) line.computeLineDistances();
-      line.userData.side = s.side;
-      line.renderOrder = 5;
-      this.selected.add(line);
-      if (s.hideMarker) continue;
-      const radius = this.box.getSize(new THREE.Vector3()).length() * 0.007;
-      const marker = new THREE.Mesh(
-        new THREE.SphereGeometry(radius, 16, 12),
-        new THREE.MeshBasicMaterial({ color, depthTest: false }),
-      );
-      marker.userData.side = s.side;
-      marker.userData.segment = s;
-      marker.renderOrder = 10;
-      this.markers.push(marker);
-      this.selected.add(marker);
-    }
-    this.setPhase(this.phase);
-    this.applyVisibility();
-  }
-
-  setPhase(phase) {
-    this.phase = phase;
-    for (const marker of this.markers) {
-      const s = marker.userData.segment;
-      const position = phase * (s.points.length - 1);
-      const a = Math.floor(position);
-      const b = Math.min(a + 1, s.points.length - 1);
-      const t = position - a;
-      const point = s.points[a].map(
-        (value, axis) => value + (s.points[b][axis] - value) * t,
-      );
-      marker.position.set(...plotPoint(point, s.side, this.mirror));
-    }
-  }
-
   copyCamera(source) {
     this.view = source.view;
-    this.updateLabelVisibility(this.view);
     const pan = source.controls.target.clone().sub(source.center);
     const offset = source.camera.position.clone().sub(source.controls.target);
     this.controls.target.copy(this.center).add(pan);
@@ -418,59 +334,17 @@ export class FootpathScene {
     this.camera.up.copy(source.camera.up);
     this.camera.zoom = source.camera.zoom;
     this.camera.updateProjectionMatrix();
-  }
-
-  setDisplay(visibleSides, mode, opacity) {
-    this.visibleSides = visibleSides;
-    this.mode = mode;
-    this.opacity = opacity;
-    for (const line of this.cloud.children) line.material.opacity = opacity;
-    this.applyVisibility();
-  }
-
-  applyVisibility() {
-    for (const line of this.cloud.children)
-      line.visible =
-        this.mode === "overlay" && this.visibleSides[line.userData.side];
-    for (const object of this.selected.children)
-      object.visible = this.visibleSides[object.userData.side];
-  }
-
-  saveImage(subtitle) {
-    this.renderer.render(this.scene, this.camera);
-    const source = this.renderer.domElement;
-    const canvas = document.createElement("canvas");
-    canvas.width = source.width;
-    canvas.height = source.height + 96;
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#12151a";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(source, 0, 96);
-    context.fillStyle = COLORS.ink;
-    context.font = "600 28px system-ui, sans-serif";
-    context.fillText("Footpath Studio", 32, 40);
-    context.fillStyle = "#6c7c8e";
-    context.font = "18px system-ui, sans-serif";
-    context.fillText(subtitle, 32, 70);
-    context.fillStyle = COLORS.left;
-    context.fillText("左脚", canvas.width - 170, 42);
-    context.fillStyle = COLORS.right;
-    context.fillText("右脚", canvas.width - 90, 42);
-    const a = document.createElement("a");
-    a.download = "footpath-3d.png";
-    a.href = canvas.toDataURL("image/png");
-    a.click();
+    this.requestRender();
   }
 
   dispose() {
-    this.disposed = true;
     cancelAnimationFrame(this.frame);
     this.resizeObserver.disconnect();
+    this.controls.removeEventListener("change", this.requestRender);
     this.controls.removeEventListener("start", this.onInteract);
     this.controls.dispose();
     disposeGroup(this.grid);
-    disposeGroup(this.cloud);
-    disposeGroup(this.selected);
+    disposeGroup(this.curves);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

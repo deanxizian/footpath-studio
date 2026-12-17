@@ -27,12 +27,12 @@ export const signedText = (value, digits = 1) =>
   Number.isFinite(value)
     ? `${value > 0 ? "+" : ""}${Math.abs(value) < 0.5 * 10 ** -digits ? (0).toFixed(digits) : value.toFixed(digits)}`
     : "—";
-const shortDate = (time) =>
-  new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    month: "numeric",
-    day: "numeric",
-  }).format(new Date(time * 1000));
+const shortDateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  month: "numeric",
+  day: "numeric",
+});
+const shortDate = (time) => shortDateFormatter.format(time * 1000);
 const paceText = (value) =>
   Number.isFinite(value) ? elapsed(value * 60) : "—";
 
