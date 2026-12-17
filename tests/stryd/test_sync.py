@@ -109,6 +109,34 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(again['revised'], 1)
         self.assertEqual(source.calls[-1], (1, None))
 
+    def test_same_day_metadata_change_retries_until_published(self):
+        from sync import read_history
+        act, state = activity(), {}
+        source = FakeStryd([act])
+        synchronize(source, state, {'runs': []}, self.directory, now=NOW)
+        baseline = read_history(self.directory)
+        act['name'] = 'Corrected title'
+        for _ in range(2):
+            result = synchronize(source, state, baseline, self.directory, now=NOW)
+            self.assertEqual(result['revised'], 1)
+            self.assertEqual(source.calls[-1], (1, None))
+        published = read_history(self.directory)
+        self.assertEqual(published['runs'][0]['activity']['name'], act['name'])
+        synchronize(source, state, published, self.directory, now=NOW)
+        self.assertEqual(len(source.calls), 3)
+
+    def test_empty_upload_stays_pending_and_malformed_json_is_redacted(self):
+        source = FakeStryd([activity(1), activity(2)], {
+            1: reply({'foot_data_list': []}),
+            2: Reply(200, b'private invalid response', {}),
+        })
+        result = synchronize(source, {}, {'runs': []}, self.directory, now=NOW)
+        self.assertEqual((result['pending'], result['total']), (1, 0))
+        self.assertEqual(result['failed'], [
+            {'activity': '2', 'reason': 'Footpath storage returned invalid JSON'},
+        ])
+        self.assertEqual(list(self.directory.iterdir()), [])
+
     def test_pending_record_does_not_starve_new_records(self):
         source, state = FakeStryd([activity(1), activity(2)], {1: None}), {}
         first = synchronize(source, state, {'runs': []}, self.directory, maximum=1, now=NOW)

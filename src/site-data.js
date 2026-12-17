@@ -30,12 +30,15 @@ export async function fetchDataBytes(
   return bytes;
 }
 
-export async function readDataJson(url, reviver) {
-  const bytes = await fetchDataBytes(url);
+export async function parseGzipJson(bytes, reviver) {
   const stream = new Blob([bytes])
     .stream()
     .pipeThrough(new DecompressionStream("gzip"));
   return JSON.parse(await new Response(stream).text(), reviver);
+}
+
+export async function readDataJson(url, reviver) {
+  return parseGzipJson(await fetchDataBytes(url), reviver);
 }
 
 export function readAnalysisJson(url) {

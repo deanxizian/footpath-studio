@@ -9,7 +9,6 @@ import {
   ANALYSIS_METRICS,
   BASELINE_DAYS,
   BASELINE_WINDOWS,
-  DAY,
   prepareRuns,
   recentBaseline,
   trendRows,
@@ -30,9 +29,15 @@ import {
   signedText,
 } from "./AnalysisCharts.jsx";
 
-const runTitle = (run) => run.activity?.name ?? run.title ?? "跑步";
-const runOption = (run) =>
-  `${dateText(run.startTime)} ${clockTime(run.startTime).slice(0, 5)} · ${runTitle(run)}`;
+function runOption(run) {
+  const title = run.activity?.name ?? run.title ?? "跑步";
+  const time = clockTime(run.startTime).slice(0, 5);
+  return (
+    <option key={run.id} value={run.id}>
+      {`${dateText(run.startTime)} ${time} · ${title}`}
+    </option>
+  );
+}
 const pct = (value) => (Number.isFinite(value) ? `${signedText(value)}%` : "—");
 const direction = (value) =>
   !Number.isFinite(value)
@@ -189,17 +194,11 @@ function FootBalance({ summary, baseline, baselineLabel, metric }) {
       <div className="balance-values">
         <div>
           <span>当前</span>
-          <strong>
-            {Number.isFinite(current.percent)
-              ? `${signedText(current.percent)}%`
-              : "—"}
-          </strong>
+          <strong>{pct(current.percent)}</strong>
         </div>
         <div>
           <span>{baselineLabel}基准</span>
-          <strong>
-            {Number.isFinite(reference) ? `${signedText(reference)}%` : "—"}
-          </strong>
+          <strong>{pct(reference)}</strong>
         </div>
       </div>
       <p>
@@ -224,6 +223,10 @@ export default function App({ history, source = "archive" }) {
         ? history.runs
         : prepareRuns(expandHistory(history)),
     [history],
+  );
+  const options = useMemo(
+    () => [...prepared].reverse().map(runOption),
+    [prepared],
   );
   const [selectedId, setSelectedId] = useState(() => prepared.at(-1).id);
   const [metricKey, setMetricKey] = useState(ANALYSIS_METRICS[0].key);
@@ -260,7 +263,7 @@ export default function App({ history, source = "archive" }) {
     () => trendRows(prepared, latest, baselineDays, metricKey),
     [prepared, latest, baselineDays, metricKey],
   );
-  const trendStart = latest.startTime - baselineDays * DAY;
+  const trendStart = baseline.start;
   const changes = useMemo(() => trendChange(rows), [rows]);
   const metric = ANALYSIS_METRICS.find((item) => item.key === metricKey);
   const activateRun = useCallback((id) => {
@@ -272,16 +275,10 @@ export default function App({ history, source = "archive" }) {
     : distance.available
       ? `全程 · ${distance.hasRecordedTotal ? "" : "≈ "}${valueText(distance.totalKm, 2)} km`
       : "全程";
-  const validRuns = rows.filter(
-    (row) => Number.isFinite(row.left) || Number.isFinite(row.right),
-  ).length;
-  const baselineCount = baseline.count ?? baseline.runs.length;
-  const baselineValidRuns =
+  const validRuns =
     baseline.validRuns?.[metricKey] ??
-    baseline.runs.filter(
-      (run) =>
-        Number.isFinite(run.summary[1][metricKey].mean) ||
-        Number.isFinite(run.summary[2][metricKey].mean),
+    rows.filter(
+      (row) => Number.isFinite(row.left) || Number.isFinite(row.right),
     ).length;
 
   return (
@@ -289,7 +286,7 @@ export default function App({ history, source = "archive" }) {
       className="studio"
       data-testid="footpath-analysis"
       data-selected-run={selected.id}
-      data-baseline-count={baselineValidRuns}
+      data-baseline-count={validRuns}
       data-baseline-days={baseline.days}
     >
       <header className="studio-header">
@@ -320,11 +317,7 @@ export default function App({ history, source = "archive" }) {
               value={selected.id}
               onChange={(event) => activateRun(event.target.value)}
             >
-              {[...prepared].reverse().map((run) => (
-                <option key={run.id} value={run.id}>
-                  {runOption(run)}
-                </option>
-              ))}
+              {options}
             </select>
             <button
               className="icon-button"
@@ -368,7 +361,7 @@ export default function App({ history, source = "archive" }) {
             ))}
           </div>
           <span className="baseline-count toolbar-meta">
-            {baselineValidRuns} 次跑步
+            {validRuns} 次跑步
           </span>
         </div>
       </div>
@@ -408,12 +401,12 @@ export default function App({ history, source = "archive" }) {
                 此公里区间没有 Footpath 片段
               </p>
             )}
-            {baselineCount === 0 && (
+            {rows.length === 0 && (
               <p className="inline-empty" role="status">
                 最近 {baseline.label}没有基准记录
               </p>
             )}
-            {baselineCount > 0 && baselineValidRuns === 0 && (
+            {rows.length > 0 && validRuns === 0 && (
               <p className="inline-empty" role="status">
                 当前指标没有有效基准
               </p>

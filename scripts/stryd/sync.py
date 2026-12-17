@@ -53,44 +53,41 @@ def synchronize(stryd, state, history, directory, maximum=100, recheck_all=False
         old = runs.get(identifier)
         checked = checks.get(identifier, {})
         recent = activity['timestamp'] >= now.timestamp() - 14 * 86400
-        checked_current = old and checked.get('sourceHash') == old.get('sourceHash') and checked.get('checked', '').startswith(stamp[:10])
+        metadata = {key: activity.get(key) for key in ACTIVITY_FIELDS}
+        same_version = (old and old['activity'] == metadata and
+                        checked.get('sourceHash') == old.get('sourceHash'))
+        checked_current = same_version and checked.get('checked', '').startswith(stamp[:10])
         if not old or recheck_all or recent and not checked_current:
-            candidates.append((old is not None, checked.get('attempted', ''), activity, old))
+            # Only a published version with matching metadata can reuse its ETag.
+            etag = checked.get('etag') if same_version else None
+            candidates.append((old is not None, checked.get('attempted', ''), metadata, old, etag))
     candidates.sort(key=lambda v: (v[0], v[1], v[2]['timestamp'], str(v[2]['id'])))
     result['remaining'] = max(0, len(candidates) - maximum)
-    for _, _, activity, old in candidates[:maximum]:
+    for _, _, activity, old, etag in candidates[:maximum]:
         identifier = numeric_id(activity['foot_data_id'])
         previous_check = checks.get(identifier, {})
         check = checks[identifier] = {**previous_check, 'attempted': stamp}
         try:
-            # An ETag only applies to the exact baseline version that was checked.
-            etag = check.get('etag') if old and check.get('sourceHash') == old.get('sourceHash') else None
             response = stryd.footpath(activity, etag)
             if response is None:
                 result['pending'] += 1
                 continue
-            metadata = {k: activity.get(k) for k in ACTIVITY_FIELDS}
-            metadata_changed = old and old['activity'] != metadata
-            if response == 'unchanged' and metadata_changed:
-                response = stryd.footpath(activity)
-                if response in (None, 'unchanged'):
-                    raise SyncError('Cannot refresh changed activity metadata')
             if response == 'unchanged':
-                if not old:
-                    raise SyncError('Unexpected unchanged response for missing Footpath')
+                if not etag:
+                    raise SyncError('Unexpected unchanged response without a matching Footpath ETag')
                 check['checked'] = stamp
                 result['unchanged'] += 1
                 continue
             source_hash = digest(response.body)
-            if old and source_hash == old.get('sourceHash') and not metadata_changed:
+            if old and source_hash == old.get('sourceHash') and old['activity'] == activity:
                 result['unchanged'] += 1
             else:
-                raw = json.loads(response.body)
-                if not raw.get('foot_data_list'):
+                record = {'activity': activity, 'foot_data_id': identifier, 'raw_sha256': source_hash}
+                packed = pack_run(record, response.body, directory)
+                if packed is None:
                     result['pending'] += 1
                     continue
-                record = {'activity': metadata, 'foot_data_id': identifier, 'raw_sha256': source_hash}
-                runs[identifier] = pack_run(record, response.body, directory)
+                runs[identifier] = packed
                 result['revised' if old else 'new'] += 1
             check.update(checked=stamp, etag=response.headers.get('ETag'), sourceHash=source_hash)
         except SyncError as error:

@@ -1,12 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { resolve, join } from "node:path";
+import { parseArgs } from "node:util";
 import {
   sha256,
   extractHistoryArchive,
   readHistoryIndex,
+  restoreHistory,
 } from "./history-files.mjs";
 import {
   assembleMonthlyHistory,
@@ -15,17 +18,18 @@ import {
 import { fetchPublishedHistory, resolveRepository } from "./history-source.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const argument = (flag, fallback) => {
-  const i = process.argv.indexOf(flag);
-  if (i < 0) return fallback;
-  if (!process.argv[i + 1] || process.argv[i + 1].startsWith("--"))
-    throw new Error(`Missing ${flag} argument`);
-  return resolve(root, process.argv[i + 1]);
-};
-const catalogOnly = process.argv.includes("--catalog-only");
-const manifestFile = argument("--manifest");
-const manifest = manifestFile
-  ? validatePublishedHistory(JSON.parse(await readFile(manifestFile, "utf8")))
+const { values } = parseArgs({
+  options: {
+    target: { type: "string" },
+    manifest: { type: "string" },
+    "catalog-only": { type: "boolean" },
+  },
+});
+const catalogOnly = values["catalog-only"];
+const manifest = values.manifest
+  ? validatePublishedHistory(
+      JSON.parse(await readFile(resolve(root, values.manifest), "utf8")),
+    )
   : await fetchPublishedHistory(resolveRepository({ cwd: root }));
 const cache = join(root, ".cache", "history-releases");
 async function fetchArchive(asset) {
@@ -50,7 +54,7 @@ async function fetchArchive(asset) {
         archive,
     );
   console.log(`Downloading ${parts.at(-1)}…`);
-  const partial = archive + ".partial";
+  const partial = archive + "." + randomUUID() + ".partial";
   try {
     const response = await fetch(asset.url, {
       signal: AbortSignal.timeout(15 * 60 * 1000),
@@ -92,30 +96,22 @@ for (let i = 0; i < assets.length; i += 4) {
   );
   for (const [url, path] of downloaded) archives.set(url, path);
 }
-const target = argument("--target", join(root, "public-history"));
-await rm(target, { recursive: true, force: true });
-try {
+const target = resolve(root, values.target ?? "public-history");
+const state = join(root, ".cache/published-history.json");
+await restoreHistory(target, state, async (work) => {
   if (catalogOnly) {
-    await mkdir(target, { recursive: true });
-    extractHistoryArchive(archives.get(manifest.catalog.url), target, 2);
-    const { version, history } = await readHistoryIndex(join(target, "data"));
+    extractHistoryArchive(archives.get(manifest.catalog.url), work, 2);
+    const { version, history } = await readHistoryIndex(join(work, "data"));
     if (
       history.runs.length !== manifest.runCount ||
       version.revision !== manifest.revision
     )
       throw new Error("Catalog and manifest disagree");
-  } else await assembleMonthlyHistory(manifest, archives, target);
-  await mkdir(join(root, ".cache"), { recursive: true });
-  await writeFile(
-    join(root, ".cache/published-history.json"),
-    JSON.stringify(manifest, null, 2) + "\n",
-  );
-  console.log(
-    catalogOnly
-      ? `Catalog verified: ${manifest.runCount} runs in ${manifest.months.length} months.`
-      : `Verified ${manifest.runCount} runs in ${manifest.months.length} months; ready for the public history build.`,
-  );
-} catch (error) {
-  await rm(target, { recursive: true, force: true });
-  throw error;
-}
+  } else await assembleMonthlyHistory(manifest, archives, work);
+  return JSON.stringify(manifest, null, 2) + "\n";
+});
+console.log(
+  catalogOnly
+    ? `Catalog verified: ${manifest.runCount} runs in ${manifest.months.length} months.`
+    : `Verified ${manifest.runCount} runs in ${manifest.months.length} months; ready for the public history build.`,
+);

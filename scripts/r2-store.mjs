@@ -73,10 +73,8 @@ export async function putFile(key, file, bytes, type, condition, cacheControl) {
     throw new Error("R2 checksum mismatch for " + key);
 }
 
-export async function objectInventory(prefix) {
+export async function objectInventory() {
   const rows = await s3("list-objects-v2", [
-    "--prefix",
-    prefix,
     "--query",
     "Contents[].{key:Key,size:Size,etag:ETag}",
   ]);

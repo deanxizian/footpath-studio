@@ -64,7 +64,7 @@ async function stage(directory) {
   });
   const bytes = JSON.stringify(snapshot) + "\n";
   const id = sha256Bytes(bytes);
-  const inventory = await objectInventory("");
+  const inventory = await objectInventory();
   const binaries = [
     ...files
       .filter((name) => name.endsWith(".bin"))

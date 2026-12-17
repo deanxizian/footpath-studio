@@ -125,7 +125,6 @@ export function comparisonTrajectories(
         dashed: role === "baseline",
         opacity: role === "baseline" ? 0.5 : 1,
         linewidth: role === "baseline" ? 2 : 3,
-        hideMarker: true,
       });
     }
   }

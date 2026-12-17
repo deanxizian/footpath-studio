@@ -63,6 +63,43 @@ test("public run geometry loads lazily and retains negative zero", async () => {
   }
 });
 
+test("a corrected recording does not reuse geometry cached for the same ID", async (t) => {
+  const previous = globalThis.fetch;
+  t.after(() => {
+    clearRunCache();
+    globalThis.fetch = previous;
+  });
+  const recording = (x) =>
+    gzipSync(
+      JSON.stringify({
+        format: "footpath-studio-v1",
+        segments: [
+          {
+            side: 1,
+            timestamp: 100,
+            points: [
+              [0, 0, 0],
+              [x, 0, 0],
+            ],
+          },
+        ],
+      }),
+    );
+  const before = recording(1),
+    after = recording(2);
+  globalThis.fetch = async () => new Response(after);
+  const first = await loadRunData({
+    id: "same",
+    packedGzip: before.toString("base64"),
+  });
+  const corrected = await loadRunData({
+    id: "same",
+    packedUrl: "/data/" + filename(after),
+  });
+  assert.equal(first.segments[0].points[1][0], 1);
+  assert.equal(corrected.segments[0].points[1][0], 2);
+});
+
 test("history loads without a key and rejects an empty collection", async () => {
   const previous = globalThis.fetch;
   const history = {

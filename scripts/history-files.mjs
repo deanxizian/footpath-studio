@@ -1,11 +1,88 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readdir, readFile, lstat } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 
 export const DATA_FILE = /^(?:version\.json|[a-f0-9]{64}\.bin)$/;
+
+async function existingExport(target) {
+  const info = await lstat(target).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (!info) return false;
+  const invalid = new Error("Target contains files outside the history export");
+  if (!info.isDirectory()) throw invalid;
+  const entries = await readdir(target, { withFileTypes: true });
+  if (entries.some((e) => e.name !== "data" || !e.isDirectory())) throw invalid;
+  if (!entries.length) return true;
+  const directory = join(target, "data");
+  const files = await readdir(directory, { withFileTypes: true });
+  if (files.some((e) => !e.isFile() || !DATA_FILE.test(e.name))) throw invalid;
+  if (files.length) {
+    const { version, history } = await readHistoryIndex(directory);
+    const known = historyFiles(version.index, history.runs);
+    if (files.some((entry) => !known.has(entry.name))) throw invalid;
+  }
+  return true;
+}
+
+async function writeRestoreState(file, contents) {
+  const parent = dirname(file);
+  await mkdir(parent, { recursive: true });
+  const temporary = await mkdtemp(join(parent, ".footpath-state-"));
+  try {
+    const pending = join(temporary, "state.json");
+    await writeFile(pending, contents);
+    await rename(pending, file);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
+// Verify the full restore before swapping directories. Only one writer can
+// commit a given target. A failed rollback leaves its backup in the lock.
+export async function restoreHistory(target, stateFile, prepare) {
+  await mkdir(dirname(target), { recursive: true });
+  const work = await mkdtemp(join(dirname(target), ".footpath-restore-"));
+  const lock = target + ".restoring";
+  const backup = join(lock, "previous");
+  let locked = false;
+  try {
+    const state = await prepare(work);
+    await mkdir(lock);
+    locked = true;
+    const previous = await existingExport(target);
+    if (previous) await rename(target, backup);
+    let installed = false;
+    try {
+      await rename(work, target);
+      installed = true;
+      await writeRestoreState(stateFile, state);
+    } catch (error) {
+      if (installed) await rename(target, work);
+      if (previous) await rename(backup, target);
+      throw error;
+    }
+    if (previous) await rm(backup, { recursive: true });
+  } finally {
+    await rm(work, { recursive: true, force: true });
+    if (locked) await rmdir(lock);
+  }
+}
+
 export async function sha256(path) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
@@ -33,10 +110,21 @@ export async function readHistoryIndex(directory) {
   );
   if (
     history.format !== "footpath-studio-collection-v1" ||
-    !history.runs?.length
+    !Array.isArray(history.runs) ||
+    !history.runs.length
   )
     throw new Error("Invalid history collection");
   return { version, history };
+}
+
+export function historyFiles(index, runs) {
+  const files = new Set(["version.json", index]);
+  for (const run of runs) {
+    if (!/^\/data\/[a-f0-9]{64}\.bin$/.test(run.packedUrl))
+      throw new Error("History contains an unsupported data URL");
+    files.add(run.packedUrl.slice("/data/".length));
+  }
+  return files;
 }
 
 export async function verifyHistory(directory, expected = {}) {
@@ -53,12 +141,7 @@ export async function verifyHistory(directory, expected = {}) {
       throw new Error(`History checksum mismatch: ${file}`);
   }
   const { version, history } = await readHistoryIndex(directory);
-  const referenced = new Set(["version.json", version.index]);
-  for (const run of history.runs) {
-    if (!/^\/data\/[a-f0-9]{64}\.bin$/.test(run.packedUrl))
-      throw new Error("History contains an unsupported data URL");
-    referenced.add(run.packedUrl.slice("/data/".length));
-  }
+  const referenced = historyFiles(version.index, history.runs);
   if (
     files.length !== referenced.size ||
     files.some((file) => !referenced.has(file))

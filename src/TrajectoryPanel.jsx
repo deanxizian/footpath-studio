@@ -50,11 +50,10 @@ function TrajectoryCanvas({ data, mirror, sides, view, onFreeView }) {
   useEffect(() => {
     if (!scene.current || !data.segments.length) return;
     scene.current.setData(data, mirror, true);
-    scene.current.setSelected(data.segments.map((_, i) => i));
   }, [data, mirror]);
   useEffect(() => {
-    scene.current?.setDisplay(sides, "single", 0);
-  }, [data, sides]);
+    scene.current?.setVisibleSides(sides);
+  }, [sides]);
   useEffect(() => {
     if (view !== "free") scene.current?.setView(view);
   }, [view]);

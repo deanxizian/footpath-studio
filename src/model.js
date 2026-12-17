@@ -1,4 +1,4 @@
-export const COLORS = { left: "#ff981f", right: "#3d91ff", ink: "#edf0f4" };
+export const COLORS = { left: "#ff981f", right: "#3d91ff" };
 export const CENTIMETERS_PER_METER = 100;
 
 export function normalizeData(input, fileName = "Stryd Footpath") {
@@ -73,23 +73,6 @@ export function normalizeData(input, fileName = "Stryd Footpath") {
   };
 }
 
-export function pairedIndices(data, selectedIndex) {
-  const selected = data.segments[selectedIndex];
-  let nearest = -1;
-  let gap = Infinity;
-  for (const segment of data.segments) {
-    const delta = Math.abs(segment.time - selected.time);
-    if (segment.side !== selected.side && delta < gap) {
-      gap = delta;
-      nearest = segment.index;
-    }
-  }
-  // Do not imply that an unrelated distant segment is the paired step.
-  return nearest >= 0 && gap <= 1.5
-    ? [selectedIndex, nearest]
-    : [selectedIndex];
-}
-
 export function plotPoint(point, side, mirror) {
   // Stryd's visualizer converts raw Y to -Y before plotting in 3D.
   // Apply the optional left-foot overlay after that coordinate conversion.
@@ -97,46 +80,24 @@ export function plotPoint(point, side, mirror) {
   return [point[0], mirror && side === 1 ? -y : y, point[2]];
 }
 
-export function lineSegmentPositions(segments, side, mirror) {
-  const count = segments.reduce(
-    (total, s) => total + (s.side === side ? s.points.length - 1 : 0),
-    0,
-  );
-  const result = new Float32Array(count * 6);
-  let offset = 0;
-  for (const s of segments) {
-    if (s.side !== side) continue;
-    for (let i = 1; i < s.points.length; i++) {
-      result.set(plotPoint(s.points[i - 1], side, mirror), offset);
-      result.set(plotPoint(s.points[i], side, mirror), offset + 3);
-      offset += 6;
-    }
-  }
-  return result;
-}
-
-export const number = (value) => new Intl.NumberFormat("en-US").format(value);
-export const footName = (side) => (side === 1 ? "左脚" : "右脚");
-export const clockTime = (timestamp) =>
-  new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    hour12: false,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(new Date(timestamp * 1000));
-export const dateText = (timestamp) =>
-  new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(timestamp * 1000));
+const clockFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  hour12: false,
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+export const clockTime = (timestamp) => clockFormatter.format(timestamp * 1000);
+export const dateText = (timestamp) => dateFormatter.format(timestamp * 1000);
 export function elapsed(seconds) {
   const n = Math.max(0, Math.round(seconds));
   return `${Math.floor(n / 60)
     .toString()
     .padStart(2, "0")}:${(n % 60).toString().padStart(2, "0")}`;
 }
-export const metric = (value, unit, digits = 0) =>
-  Number.isFinite(value) ? `${value.toFixed(digits)} ${unit}` : "—";
