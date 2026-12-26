@@ -1,0 +1,121 @@
+/* Keep the same side in focus across the measurements and both charts. */
+.studio[data-emphasis="1"] [data-foot="1"]:not(circle) {
+  color: #b34907;
+}
+.studio[data-emphasis="2"] [data-foot="2"]:not(circle) {
+  color: #1c5dd2;
+}
+.studio[data-emphasis="1"]
+  :is(.series-right, .studio-history-plot circle[data-foot="2"]),
+.studio[data-emphasis="2"]
+  :is(.series-left, .studio-history-plot circle[data-foot="1"]) {
+  opacity: 0.24;
+}
+.studio[data-emphasis="1"] .foot-left::before,
+.studio[data-emphasis="2"] .foot-right::before {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--foot) 16%, transparent);
+}
+.studio-history-plot circle[aria-pressed="true"] {
+  r: 4.6px;
+  stroke-opacity: 0.19;
+  fill-opacity: 1;
+}
+
+/* Keep progress on the plot. Recharts replaces its paths on resize. */
+@property --trend-hidden {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mark use {
+    animation: step-in 380ms var(--ease) backwards;
+  }
+  .brand-mark use:last-child {
+    animation-delay: 100ms;
+  }
+  .studio-brand,
+  .studio button,
+  .studio-metrics :is(th, td),
+  .trend-summary-values > div,
+  .foot-dot::before {
+    transition:
+      color 150ms,
+      background-color 150ms,
+      box-shadow 180ms,
+      transform 170ms var(--ease);
+  }
+  .studio button:active:enabled:not(.picker) {
+    transform: scale(0.96);
+  }
+  .studio-metrics tbody tr:first-child th::before,
+  .segments::before {
+    transition:
+      transform 310ms var(--ease),
+      opacity 150ms;
+  }
+  .picker > svg {
+    transition: transform 230ms var(--ease);
+  }
+  .picker-menu {
+    animation: open-menu 170ms var(--ease);
+  }
+  .run-stats dd,
+  .studio-balance > :is(strong, span),
+  .studio-metrics tbody :is(th, td) > small,
+  .balance-detail {
+    animation: enter-data 270ms var(--ease) backwards;
+  }
+  .run-stats div:nth-child(2) dd {
+    animation-delay: 35ms;
+  }
+  .run-stats div:nth-child(3) dd {
+    animation-delay: 70ms;
+  }
+  .studio-history-plot .recharts-line {
+    transition: opacity 180ms;
+  }
+  .studio-history-plot circle[role="button"] {
+    transition:
+      opacity 180ms,
+      r 230ms var(--ease),
+      stroke-opacity 230ms,
+      fill-opacity 230ms;
+  }
+  .studio-history-plot {
+    animation: draw-trend 450ms var(--ease);
+  }
+  .studio-history-plot .recharts-line-curve {
+    clip-path: inset(0 var(--trend-hidden) 0 0);
+  }
+}
+@keyframes step-in {
+  from {
+    opacity: 0.25;
+    transform: translate(-2px, 5px);
+  }
+  58% {
+    transform: translate(0, -2px);
+  }
+}
+@keyframes enter-data {
+  from {
+    opacity: 0.25;
+    transform: translateY(6px);
+  }
+}
+@keyframes open-menu {
+  from {
+    opacity: 0.2;
+    transform: scale(0.96);
+  }
+}
+@keyframes draw-trend {
+  from {
+    --trend-hidden: 100%;
+  }
+  to {
+    --trend-hidden: 0%;
+  }
+}

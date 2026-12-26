@@ -1,3 +1,4 @@
+import { COLORS } from "./model.js";
 import { MIN_OBSERVATIONS } from "./analysis-model.js";
 
 export const TRAJECTORY_VERSION = 2;
@@ -120,11 +121,11 @@ export function comparisonTrajectories(
         index: segments.length,
         side,
         points,
-        color: side === 1 ? "#f5a23a" : "#5c9bed",
+        color: side === 1 ? COLORS.left : COLORS.right,
         comparisonRole: role,
         dashed: role === "baseline",
-        opacity: role === "baseline" ? 0.5 : 1,
-        linewidth: role === "baseline" ? 2 : 3,
+        opacity: role === "baseline" ? 0.48 : 1,
+        linewidth: role === "baseline" ? 2 : 3.5,
       });
     }
   }

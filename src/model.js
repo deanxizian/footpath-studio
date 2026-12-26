@@ -1,4 +1,4 @@
-export const COLORS = { left: "#ff981f", right: "#3d91ff" };
+export const COLORS = { left: "#ff7b19", right: "#2b74ff" };
 export const CENTIMETERS_PER_METER = 100;
 
 export function normalizeData(input, fileName = "Stryd Footpath") {

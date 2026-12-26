@@ -1,0 +1,104 @@
+.picker-menu {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  width: min(168px, 100vw - 20px);
+  padding: 6px;
+  font:
+    500 15px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid #1b25520e;
+  border-radius: 22px;
+  box-shadow:
+    0 14px 50px #202c631a,
+    0 3px 12px #202c630a;
+}
+.run-menu {
+  width: min(352px, 100vw - 20px);
+  padding: 8px;
+}
+.picker-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: #f4f5fb;
+  border-radius: 16px;
+  padding: 0 12px;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.picker-search input {
+  width: 100%;
+  min-width: 0;
+  height: 41px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  cursor: text;
+  outline: none;
+  color: var(--ink);
+}
+.picker-search:focus-within {
+  box-shadow: inset 0 0 0 1.5px #b3c7f7;
+}
+.picker-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 312px;
+  scrollbar-width: thin;
+  scrollbar-color: #d8dcee transparent;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+.picker-list [role="option"] {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 18px;
+  gap: 10px;
+  padding: 0 13px;
+  min-height: 44px;
+  cursor: pointer;
+  border-radius: 15px;
+  white-space: pre;
+}
+.picker-list [role="option"] svg {
+  grid-column: 3;
+}
+.picker-list small {
+  font: 500 14px/1.2 var(--rounded);
+  color: var(--muted);
+}
+.picker-list [aria-selected="true"] {
+  color: #245ad4;
+  font-weight: 600;
+  background: #eef3ff;
+}
+.picker-list [data-active="true"],
+.picker-list [role="option"]:hover {
+  background: #f2f3fa;
+}
+.picker-list [aria-selected="true"]:is(:hover, [data-active="true"]) {
+  background: #e6edff;
+}
+.picker-list p {
+  font-weight: 400;
+  color: var(--muted);
+  padding: 16px;
+  text-align: center;
+}
+@media (max-width: 355px) {
+  .picker-list [role="option"] {
+    font-size: 14px;
+    gap: 6px;
+    padding-inline: 9px;
+  }
+  .picker-list small {
+    font-size: 13px;
+  }
+}

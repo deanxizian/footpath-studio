@@ -232,3 +232,55 @@ test("changing baseline bounds recenters and fits the complete comparison", () =
         }
   }
 });
+
+test("preset transitions can be redirected mid-orbit and stop precisely on target", () => {
+  const scene = comparisonScene();
+  scene.motion = { matches: true };
+  scene.setData(comparisonData([-1, -0.1, 0], [0, 0.1, 0.3]), false);
+  scene.setView("side");
+  const start = scene.camera.position.clone();
+  scene.setView("back", true);
+  assert.ok(scene.camera.position.distanceTo(start) < 1e-6);
+  scene.advanceView(scene.orbit.started + 220);
+  const mid = scene.camera.position.clone();
+  assert.ok(mid.x < scene.center.x && mid.y < scene.center.y);
+  assert.ok(Math.abs(mid.distanceTo(scene.center) - 3) < 1e-6);
+  scene.setView("top", true);
+  assert.ok(scene.camera.position.distanceTo(mid) < 1e-6);
+  scene.advanceView(scene.orbit.started + 500);
+  assert.equal(scene.orbit, null);
+  assert.ok(scene.camera.getWorldDirection(new Vector3()).z < -0.999);
+  scene.motion.matches = false;
+  scene.setView("back", true);
+  assert.equal(scene.orbit, null);
+  assert.ok(scene.camera.getWorldDirection(new Vector3()).x > 0.999);
+});
+
+test("linked emphasis preserves hidden curves, restores weights and respects reduced motion", () => {
+  const scene = comparisonScene();
+  const data = comparisonData([-1, -0.1, 0], [0, 0.1, 0.3]);
+  data.segments.push({
+    ...data.segments[0],
+    side: 2,
+    dashed: true,
+    opacity: 0.48,
+  });
+  scene.setData(data, false);
+  scene.setVisibleSides({ 1: true, 2: false });
+  const [a, b] = scene.curves.children;
+  const original = a.material.linewidth;
+  scene.motion = { matches: true };
+  scene.setEmphasis(1);
+  scene.advanceEmphasis(scene.fade.start + 85);
+  assert.ok(b.material.opacity > 0 && b.material.opacity < 0.48);
+  assert.ok(a.material.linewidth > original);
+  scene.advanceEmphasis(scene.fade.start + 185);
+  assert.equal(scene.fade, null);
+  assert.equal(b.visible, false);
+  scene.motion.matches = false;
+  scene.setEmphasis(0);
+  assert.equal(scene.fade, null);
+  assert.equal(a.material.linewidth, original);
+  assert.equal(b.material.opacity, 0.48);
+  assert.equal(b.visible, false);
+});

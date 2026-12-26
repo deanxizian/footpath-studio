@@ -3,33 +3,21 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { dateText, elapsed } from "./model.js";
+import { COLORS, dateText, elapsed } from "./model.js";
+import { valueText, metricText, pct } from "./presentation.js";
 
-export const FOOT_COLORS = {
-  left: "#f5a23a",
-  right: "#5c9bed",
-  difference: "#bbc9df",
-};
-export const valueText = (value, digits = 1) =>
-  Number.isFinite(value) ? value.toFixed(digits) : "—";
-export const metricText = (value, metric) =>
-  valueText(
-    Number.isFinite(value) ? value * (metric.displayScale ?? 1) : null,
-    metric.digits,
-  );
-export const signedText = (value, digits = 1) =>
-  Number.isFinite(value)
-    ? `${value > 0 ? "+" : ""}${Math.abs(value) < 0.5 * 10 ** -digits ? (0).toFixed(digits) : value.toFixed(digits)}`
-    : "—";
+const FOOT_COLORS = { ...COLORS, difference: "#6077a9" };
+const tick = { fill: "#737591", fontSize: 12 };
 const shortDateFormatter = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
-  month: "numeric",
+  month: "long",
   day: "numeric",
 });
 const shortDate = (time) => shortDateFormatter.format(time * 1000);
@@ -51,29 +39,25 @@ function axisBounds(rows, keys, zero = false) {
   return [low - padding, high + padding];
 }
 
-function TrendTooltip({ active, payload, metric, difference }) {
+function TrendTooltip({ active, payload, metric }) {
   const row = payload?.find((item) => item.payload?.id)?.payload;
   if (!active || !row) return null;
   return (
     <div className="studio-tooltip">
       <strong>{dateText(row.time)}</strong>
-      {difference ? (
-        <p>右 − 左 {signedText(row.difference)}%</p>
-      ) : (
-        <>
-          <p className="foot-left">
-            左脚 {metricText(row.left, metric)} {metric.unit}
-          </p>
-          <p className="foot-right">
-            右脚 {metricText(row.right, metric)} {metric.unit}
-          </p>
-        </>
-      )}
+      <p className="foot-dot foot-left">
+        左脚 {metricText(row.left, metric)} {metric.unit}
+      </p>
+      <p className="foot-dot foot-right">
+        右脚 {metricText(row.right, metric)} {metric.unit}
+      </p>
+      <p>右 − 左 {pct(row.difference)}</p>
     </div>
   );
 }
 
 export const HistoryPlot = memo(function HistoryPlot({
+  selectedId,
   rows,
   metric,
   startTime,
@@ -101,10 +85,14 @@ export const HistoryPlot = memo(function HistoryPlot({
         key={`${props.payload.id}-${field}`}
         cx={props.cx}
         cy={props.cy}
-        r={2.3}
+        data-foot={field === "left" ? 1 : field === "right" ? 2 : undefined}
+        aria-pressed={props.payload.id === selectedId}
+        r={2.6}
         fill={FOOT_COLORS[field]}
-        fillOpacity={0.6}
-        stroke="none"
+        fillOpacity={0.72}
+        stroke={FOOT_COLORS[field]}
+        strokeOpacity={0}
+        strokeWidth={9}
         role="button"
         tabIndex={0}
         aria-label={`选择 ${dateText(props.payload.time)} 的跑步，${field === "left" ? "左脚" : field === "right" ? "右脚" : "左右差异"}`}
@@ -120,6 +108,7 @@ export const HistoryPlot = memo(function HistoryPlot({
   };
   return (
     <div
+      key={`${metric.key}-${first}-${difference}`}
       className={`studio-history-plot ${difference ? "difference-plot" : "feet-plot"}`}
       data-testid={difference ? "difference-chart" : "feet-chart"}
     >
@@ -129,11 +118,10 @@ export const HistoryPlot = memo(function HistoryPlot({
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <ComposedChart
             data={rows}
-            syncId="footpath-trends"
-            margin={{ top: 12, right: 14, bottom: 4, left: 0 }}
+            margin={{ top: 12, right: 32, bottom: 4, left: 0 }}
             accessibilityLayer
           >
-            <CartesianGrid stroke="#2b2f34" vertical={false} />
+            <CartesianGrid stroke="#eaecf6" vertical={false} />
             <XAxis
               dataKey="time"
               type="number"
@@ -141,33 +129,38 @@ export const HistoryPlot = memo(function HistoryPlot({
               domain={extent}
               ticks={ticks}
               tickFormatter={shortDate}
-              stroke="#383e46"
-              tick={{ fill: "#969eaa", fontSize: 11 }}
+              axisLine={false}
+              tick={tick}
               tickLine={false}
-              minTickGap={28}
+              tickMargin={10}
+              minTickGap={26}
+              interval="preserveStartEnd"
             />
             <YAxis
               domain={domain}
-              width={58}
               tickCount={5}
-              tickFormatter={(value) =>
-                difference ? `${value.toFixed(1)}%` : metricText(value, metric)
-              }
-              tick={{ fill: "#969eaa", fontSize: 11 }}
+              width={68}
               axisLine={false}
               tickLine={false}
+              tick={tick}
+              tickFormatter={(value) =>
+                difference
+                  ? `${value.toFixed(1)}%`
+                  : `${metricText(value, metric)} ${metric.unit}`
+              }
             />
             {difference && (
               <ReferenceLine y={0} stroke="#768295" strokeDasharray="4 4" />
             )}
             <Tooltip
-              content={<TrendTooltip metric={metric} difference={difference} />}
+              content={<TrendTooltip metric={metric} />}
               cursor={{ stroke: "#687483", strokeDasharray: "3 3" }}
               isAnimationActive={false}
             />
             {keys.map((key) => (
               <Line
                 key={`${key}-observed`}
+                className={"series-" + key}
                 dataKey={key}
                 stroke="none"
                 dot={point(key)}
@@ -175,7 +168,7 @@ export const HistoryPlot = memo(function HistoryPlot({
                   r: 4.5,
                   fill: FOOT_COLORS[key],
                   fillOpacity: 1,
-                  stroke: "#edf0f5",
+                  stroke: "#ffffff",
                   strokeWidth: 1.5,
                   pointerEvents: "none",
                 }}
@@ -186,10 +179,14 @@ export const HistoryPlot = memo(function HistoryPlot({
             {keys.map((key) => (
               <Line
                 key={`${key}-trend`}
+                className={"series-" + key}
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 dataKey={`${key}Trend`}
                 type="linear"
+                pointerEvents="none"
                 stroke={FOOT_COLORS[key]}
-                strokeWidth={2}
+                strokeWidth={2.75}
                 dot={false}
                 activeDot={false}
                 isAnimationActive={false}
@@ -203,86 +200,77 @@ export const HistoryPlot = memo(function HistoryPlot({
   );
 });
 
+function PaceTooltip({ active, payload, label }) {
+  const pace = payload?.[0]?.value;
+  if (!active || !Number.isFinite(pace)) return null;
+  return (
+    <div className="studio-tooltip pace-tooltip">
+      <span>≈ {valueText(label, 2)} km</span>
+      <strong>{paceText(pace)} /km</strong>
+    </div>
+  );
+}
+
 export const PacePlot = memo(function PacePlot({
   rows,
   totalKm,
   stage,
-  rangeLabel,
+  loading,
 }) {
   const domain = useMemo(() => axisBounds(rows, ["pace"]), [rows]);
-  const center =
-    totalKm > 0 ? ((stage.start + stage.end) / 2 / totalKm) * 100 : 50;
   return (
     <div className="studio-pace-plot" aria-label="本次跑步配速与估算公里位置">
-      {rows.length > 0 && !stage.fullRange && (
-        <div className="pace-selection" aria-hidden="true">
-          <span
-            style={{
-              left: `${(stage.start / totalKm) * 100}%`,
-              width: `${((stage.end - stage.start) / totalKm) * 100}%`,
-            }}
-          />
-        </div>
-      )}
       {!rows.length ? (
-        <p className="chart-empty">暂无公里数据</p>
+        <p className="chart-empty" role="status">
+          {loading ? "正在加载配速…" : "距离数据不足，显示整次跑步"}
+        </p>
       ) : (
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <ComposedChart
             data={rows}
-            margin={{ top: 4, right: 5, left: 0, bottom: 0 }}
+            margin={{ top: 10, right: 24, left: 0, bottom: 8 }}
           >
-            <CartesianGrid stroke="#2b2f34" vertical={false} />
+            <CartesianGrid stroke="#eaecf6" vertical={false} />
             <XAxis
               dataKey="distance"
               type="number"
               domain={[0, totalKm]}
-              ticks={[0, totalKm]}
-              tickFormatter={(value) => valueText(value, 2)}
-              tick={{ fill: "#969eaa", fontSize: 10 }}
-              tickLine={false}
-              axisLine={false}
+              hide
             />
             <YAxis
               domain={domain}
               reversed
-              width={38}
+              width={48}
               tickCount={3}
               tickFormatter={paceText}
-              tick={{ fill: "#969eaa", fontSize: 10 }}
+              tick={tick}
               tickLine={false}
               axisLine={false}
             />
+            {!stage.fullRange && (
+              <ReferenceArea
+                x1={stage.start}
+                x2={stage.end}
+                fill="#3183ff"
+                fillOpacity={0.1}
+                stroke="none"
+              />
+            )}
             <Line
               dataKey="pace"
-              stroke="#a7b4c7"
+              stroke="#4081db"
               strokeWidth={1.25}
               dot={false}
               isAnimationActive={false}
               connectNulls={false}
             />
             <Tooltip
-              labelFormatter={(value) => `≈ ${valueText(value, 2)} km`}
-              formatter={(value) => [paceText(value), "配速 / km"]}
-              contentStyle={{
-                background: "#23272d",
-                border: "1px solid #424a55",
-                borderRadius: 4,
-                fontSize: 12,
-              }}
+              content={<PaceTooltip />}
+              cursor={{ stroke: "#9eb6df", strokeDasharray: "3 3" }}
+              isAnimationActive={false}
             />
           </ComposedChart>
         </ResponsiveContainer>
-      )}
-      {rows.length > 0 && (
-        <div className="pace-range-axis">
-          <span
-            data-testid="stage-label"
-            style={{ left: `clamp(84px, ${center}%, calc(100% - 84px))` }}
-          >
-            {rangeLabel}
-          </span>
-        </div>
       )}
     </div>
   );

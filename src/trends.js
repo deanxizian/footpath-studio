@@ -1,9 +1,9 @@
 export const METRICS = [
-  { key: "zSpan", label: "Z 轴幅度", unit: "m", digits: 4 },
-  { key: "xSpan", label: "X 轴幅度", unit: "m", digits: 4 },
-  { key: "ySpan", label: "Y 轴幅度", unit: "m", digits: 4 },
+  { key: "zSpan", label: "上下幅度", unit: "m", digits: 4 },
+  { key: "xSpan", label: "前后幅度", unit: "m", digits: 4 },
+  { key: "ySpan", label: "左右幅度", unit: "m", digits: 4 },
   { key: "groundContactTime", label: "触地时间", unit: "ms", digits: 0 },
-  { key: "strideTime", label: "周期时间", unit: "ms", digits: 0 },
+  { key: "strideTime", label: "跨步周期", unit: "ms", digits: 0 },
 ];
 export const MIN_SAMPLES = 3;
 const finite = Number.isFinite;
