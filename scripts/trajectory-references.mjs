@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Bytes } from "./r2-snapshot.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -8,10 +8,11 @@ import { prepareRuns } from "../src/analysis-model.js";
 import { normalizeData } from "../src/model.js";
 import {
   runTrajectories,
+  validTrajectory,
   TRAJECTORY_VERSION,
 } from "../src/trajectory-model.js";
 
-// Derived build assets only: original Release archives and sync data stay intact.
+// Keep derived assets separate from the immutable input files.
 export async function buildTrajectoryReferences(
   directory,
   cacheDirectory,
@@ -27,24 +28,22 @@ export async function buildTrajectoryReferences(
   await mkdir(cacheDirectory, { recursive: true });
   const references = {};
   for (const run of source.runs) {
-    const signature = createHash("sha256")
-      .update(JSON.stringify([TRAJECTORY_VERSION, run.packedUrl, run.rows]))
-      .digest("hex");
+    const signature = sha256Bytes(
+      JSON.stringify([TRAJECTORY_VERSION, run.packedUrl, run.rows]),
+    );
     const cacheFile = join(cacheDirectory, signature + ".json");
     let entry;
     try {
       entry = JSON.parse(await readFile(cacheFile, "utf8"));
-    } catch {
+    } catch {}
+    if (!validTrajectory(entry)) {
       if (!/^\/data\/[a-f0-9]{64}\.bin$/.test(run.packedUrl))
         throw new Error("Invalid trajectory data path");
       const bytes = await readFile(join(directory, run.packedUrl.slice(6)));
-      if (
-        createHash("sha256").update(bytes).digest("hex") !==
-        run.packedUrl.slice(6, -4)
-      )
+      if (sha256Bytes(bytes) !== run.packedUrl.slice(6, -4))
         throw new Error("Trajectory checksum mismatch");
       const data = normalizeData(JSON.parse(gunzipSync(bytes)));
-      entry = runTrajectories(data, run.eligible, run.summary);
+      entry = runTrajectories(data, run.rows, run.summary);
       await writeFile(cacheFile, JSON.stringify(entry));
     }
     references[run.id] = entry;

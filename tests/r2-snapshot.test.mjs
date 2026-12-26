@@ -4,6 +4,7 @@ import { headCondition } from "../scripts/r2-store.mjs";
 import {
   r2Origin,
   readSnapshot,
+  siteVersion,
   referenceKey,
   sha256Bytes,
   snapshotKey,
@@ -48,6 +49,25 @@ test("R2 current and pinned snapshots can be read without a repository or Releas
     readSnapshot(origin, id, async () => new Response("", { status: 404 })),
     /404/,
   );
+});
+test("site version exposes only the public pointer fields and optional analysis", () => {
+  const pointer = {
+    format: "footpath-studio-public-v1",
+    index: snapshot.index,
+    revision: snapshot.revision,
+    references: snapshot.references,
+    dataOrigin: origin,
+    storageLayout: "flat",
+  };
+  assert.deepEqual(
+    siteVersion({ ...snapshot, snapshotId: "internal" }, origin),
+    pointer,
+  );
+  const analysis = { version: 1, index: "d".repeat(64) + ".bin" };
+  assert.deepEqual(siteVersion({ ...snapshot, analysis }, origin), {
+    ...pointer,
+    analysis,
+  });
 });
 test("rejects malformed history or absolute data paths", () => {
   for (const change of [

@@ -51,6 +51,19 @@ export function validateSnapshot(s) {
   return s;
 }
 
+export function siteVersion(snapshot, origin) {
+  const { index, revision, references, analysis } = validateSnapshot(snapshot);
+  return {
+    format: "footpath-studio-public-v1",
+    index,
+    revision,
+    references,
+    ...(analysis && { analysis }),
+    dataOrigin: origin,
+    storageLayout: "flat",
+  };
+}
+
 // A pinned read never follows the changing current pointer.
 export async function readSnapshot(origin, id, request = fetch) {
   const key =

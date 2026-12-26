@@ -1,11 +1,3 @@
-export const METRICS = [
-  { key: "zSpan", label: "上下幅度", unit: "m", digits: 4 },
-  { key: "xSpan", label: "前后幅度", unit: "m", digits: 4 },
-  { key: "ySpan", label: "左右幅度", unit: "m", digits: 4 },
-  { key: "groundContactTime", label: "触地时间", unit: "ms", digits: 0 },
-  { key: "strideTime", label: "跨步周期", unit: "ms", digits: 0 },
-];
-export const MIN_SAMPLES = 3;
 const finite = Number.isFinite;
 const positive = (x) => (finite(x) && x > 0 ? x : null);
 
@@ -50,27 +42,4 @@ export function deriveRows(data) {
       };
     })
     .sort((a, b) => a.time - b.time || a.index - b.index);
-}
-
-// Select a real recorded fragment closest to the three coordinate-span medians.
-// Each relative deviation has equal weight; no synthetic mean trajectory is drawn.
-export function representative(rows, side) {
-  const candidates = rows.filter((row) => row.side === side);
-  if (candidates.length < MIN_SAMPLES) return null;
-  const keys = ["xSpan", "ySpan", "zSpan"];
-  const medians = keys.map((key) => median(candidates.map((row) => row[key])));
-  let best = null,
-    bestScore = Infinity;
-  for (const row of candidates) {
-    const score = keys.reduce(
-      (sum, key, i) =>
-        sum + ((row[key] - medians[i]) / (Math.abs(medians[i]) || 1)) ** 2,
-      0,
-    );
-    if (score < bestScore) {
-      best = row.index;
-      bestScore = score;
-    }
-  }
-  return best;
 }

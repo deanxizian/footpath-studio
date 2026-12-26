@@ -20,7 +20,7 @@ import { distanceProfile, selectDistanceStage } from "../src/distance-model.js";
 import { writeAnalysisFiles } from "../scripts/analysis-files.mjs";
 import {
   loadHistory,
-  readAnalysisJson,
+  loadRunDetail,
   ANALYSIS_VERSION,
 } from "../src/site-data.js";
 import { sha256Bytes } from "../scripts/r2-snapshot.mjs";
@@ -38,7 +38,7 @@ test("the first fetch contains the latest run and exact window results; historic
     const references = Object.fromEntries(
       prepared.map((run) => [
         run.id,
-        runTrajectories(run.data, run.eligible, run.summary),
+        runTrajectories(run.data, run.rows, run.summary),
       ]),
     );
     const written = await writeAnalysisFiles(
@@ -104,13 +104,12 @@ test("the first fetch contains the latest run and exact window results; historic
     }
     const first = catalog.runs[0],
       original = prepared[0],
-      detail = await readAnalysisJson(first.detailUrl);
+      detail = await loadRunDetail(first);
     assert.deepEqual(detail.summary, original.summary);
     const rows = expandRows(detail.rows, first.start);
     const selected = {
       ...first,
       rows,
-      eligible: rows,
       summary: detail.summary,
     };
     const profile = distanceProfile(selected),
@@ -121,6 +120,10 @@ test("the first fetch contains the latest run and exact window results; historic
     );
     assert.deepEqual(detail.trajectory, references[first.id]);
     assert.equal(requests.length, 3);
+    await assert.rejects(
+      loadRunDetail({ ...first, id: "another-run" }),
+      /明细/,
+    );
     version.revision = "different";
     await assert.rejects(loadHistory(), /版本不匹配/);
   } finally {

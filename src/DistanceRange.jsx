@@ -11,8 +11,8 @@ export default function DistanceRange({ range, onChange, totalKm, disabled }) {
       role="group"
       aria-label="公里范围"
       style={{
-        "--range-start": `${range[0] / 10}%`,
-        "--range-end": `${range[1] / 10}%`,
+        "--range-start": `${(100 * range[0]) / RANGE_STEPS}%`,
+        "--range-end": `${(100 * range[1]) / RANGE_STEPS}%`,
       }}
     >
       <div className="distance-range-track" aria-hidden="true">

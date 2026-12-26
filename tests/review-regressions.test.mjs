@@ -2,11 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Group, OrthographicCamera, Vector3 } from "three";
 import { createDemoRun } from "../src/demo.js";
-import {
-  runFromRaw,
-  mergeRuns,
-  targetSpeedOptions,
-} from "../src/history-model.js";
+import { runFromRaw, mergeRuns, defaultTarget } from "../src/history-model.js";
 import { FootpathScene } from "../src/scene.js";
 import { plotPoint } from "../src/model.js";
 
@@ -27,50 +23,30 @@ test("distinct retained imports remain independently addressable", () => {
     );
 });
 
-test("slow and fast default targets remain selectable after choosing another speed", () => {
+test("archive defaults retain slow and fast runs without filtering their samples", () => {
   for (const speed of [1.25, 6.75]) {
     const runs = [{ rows: [{ speed }, { speed }, { speed }] }];
-    const options = targetSpeedOptions(runs, 3.5);
-    assert.ok(options.includes(speed.toFixed(2)));
-    assert.ok(options.includes("3.50"));
-    assert.deepEqual(
-      options.map(Number),
-      options.map(Number).sort((a, b) => a - b),
-    );
+    assert.equal(defaultTarget(runs), speed);
   }
 });
 
-test("linked cameras preserve destination center and copy relative pan, direction and zoom", () => {
-  const source = {
-    center: new Vector3(10, 20, 30),
-    controls: { target: new Vector3(11, 22, 33) },
-    camera: new OrthographicCamera(),
-    view: "free",
+function palette(
+  left = "#ff7b19",
+  right = "#2b74ff",
+  dim = "0.24",
+  floor = "#e6ebfb",
+) {
+  const colors = {
+    "--left": left,
+    "--right": right,
+    "--dim-opacity": dim,
+    "--floor": floor,
   };
-  source.camera.position.set(13, 25, 37);
-  source.camera.up.set(0, 0, 1);
-  source.camera.lookAt(source.controls.target);
-  source.camera.zoom = 2.5;
-  const destination = {
-    center: new Vector3(-10, -20, -30),
-    controls: { target: new Vector3() },
-    camera: new OrthographicCamera(),
-    requestRender() {},
-    updateLabelVisibility() {},
-  };
-  FootpathScene.prototype.copyCamera.call(destination, source);
-  assert.deepEqual(destination.controls.target.toArray(), [-9, -18, -27]);
-  assert.deepEqual(destination.camera.position.toArray(), [-7, -15, -23]);
-  assert.deepEqual(
-    destination.camera.quaternion.toArray(),
-    source.camera.quaternion.toArray(),
-  );
-  assert.equal(destination.camera.zoom, 2.5);
-  assert.deepEqual(source.controls.target.toArray(), [11, 22, 33]);
-});
+  return { getPropertyValue: (key) => colors[key] ?? "" };
+}
 
 function comparisonScene() {
-  return Object.assign(Object.create(FootpathScene.prototype), {
+  const scene = Object.assign(Object.create(FootpathScene.prototype), {
     camera: new OrthographicCamera(-1, 1, 1, -1, 0.01, 100),
     controls: { target: new Vector3(), update() {}, enableDamping: true },
     curves: new Group(),
@@ -80,9 +56,11 @@ function comparisonScene() {
     visibleSides: { 1: true, 2: true },
     view: "3d",
     requestRender() {},
-    makeGrid() {},
-    updateLabelVisibility() {},
+    colorScheme: { matches: false },
+    renderer: { render() {} },
   });
+  scene.setPalette(palette());
+  return scene;
 }
 
 function comparisonData(min, max) {
@@ -168,8 +146,7 @@ test("scrubbing within fixed bounds preserves a manually positioned camera", () 
   const scene = comparisonScene();
   const data = comparisonData([-1, -0.1, 0], [0, 0.1, 0.3]);
   scene.setData(data, false, true);
-  const grid = new Group();
-  scene.grid.add(grid);
+  const grid = scene.grid.children[0];
   scene.setVisibleSides({ 1: false, 2: true });
   scene.view = "free";
   scene.camera.position.set(2, -4, 3);
@@ -283,4 +260,32 @@ test("linked emphasis preserves hidden curves, restores weights and respects red
   assert.equal(a.material.linewidth, original);
   assert.equal(b.material.opacity, 0.48);
   assert.equal(b.visible, false);
+});
+
+test("theme changes retint existing curves without resetting view, selection or custom colors", () => {
+  const scene = comparisonScene();
+  const data = comparisonData([-1, -0.1, 0], [0, 0.1, 0.3]);
+  data.segments.push(
+    { ...data.segments[0], side: 2 },
+    { ...data.segments[0], color: "#246810" },
+  );
+  scene.setData(data, false);
+  scene.setView("side");
+  scene.setEmphasis(1);
+  const [left, right, custom] = scene.curves.children;
+  const position = scene.camera.position.clone();
+  const zoom = scene.camera.zoom;
+  const grid = scene.grid.children[0];
+  scene.setPalette(palette("#ffaa77", "#88bbff", "0.54", "#303641"));
+  assert.equal(grid.material.color.getHexString(), "303641");
+  assert.equal(left.material.color.getHexString(), "ffaa77");
+  assert.equal(right.material.color.getHexString(), "88bbff");
+  assert.equal(custom.material.color.getHexString(), "246810");
+  assert.equal(right.material.opacity, right.userData.opacity * 0.54);
+  scene.setPalette(palette("#ee6600"));
+  assert.equal(left.material.color.getHexString(), "ee6600");
+  assert.equal(right.material.opacity, right.userData.opacity * 0.24);
+  assert.equal(scene.curves.children[0], left);
+  assert.equal(scene.camera.zoom, zoom);
+  assert.deepEqual(scene.camera.position, position);
 });

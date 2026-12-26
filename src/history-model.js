@@ -100,14 +100,3 @@ export function defaultTarget(runs) {
   );
   return middle === null ? 3.5 : Math.round(middle / 0.05) * 0.05;
 }
-
-export function targetSpeedOptions(runs, current) {
-  const values = [
-    ...Array.from({ length: 71 }, (_, index) => 2 + index * 0.05),
-    defaultTarget(runs),
-    current,
-  ];
-  return [
-    ...new Set(values.filter(Number.isFinite).map((value) => value.toFixed(2))),
-  ].sort((a, b) => Number(a) - Number(b));
-}

@@ -1,4 +1,29 @@
-import { elapsed } from "./model.js";
+function formatTime(options) {
+  const formatter = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    ...options,
+  });
+  return (seconds) => formatter.format(seconds * 1000);
+}
+export const dateText = formatTime({
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+export const shortDate = formatTime({ month: "long", day: "numeric" });
+export const weekday = formatTime({ weekday: "short" });
+export const timeOfDay = formatTime({
+  hour12: false,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export function elapsed(seconds) {
+  const n = Math.max(0, Math.round(seconds));
+  return `${Math.floor(n / 60)
+    .toString()
+    .padStart(2, "0")}:${(n % 60).toString().padStart(2, "0")}`;
+}
 
 export const valueText = (value, digits = 1) =>
   Number.isFinite(value) ? value.toFixed(digits) : "—";
@@ -36,6 +61,21 @@ export function runStats(activity) {
       pace !== null
         ? `${Math.floor(pace / 60)}′${String(pace % 60).padStart(2, "0")}″`
         : "—",
+  };
+}
+
+export const runName = (run) => run.activity?.name || run.title || "跑步";
+
+export function runOption(run) {
+  const { id, startTime, activity } = run;
+  return {
+    value: id,
+    label: dateText(startTime) + "  " + timeOfDay(startTime),
+    name: runName(run),
+    detail:
+      activity?.distance > 0
+        ? (activity.distance / 1000).toFixed(2) + " km"
+        : null,
   };
 }
 

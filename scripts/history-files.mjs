@@ -11,7 +11,8 @@ import {
   rmdir,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
+import { sha256Bytes } from "./r2-snapshot.mjs";
 import { gunzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 
@@ -55,6 +56,8 @@ async function writeRestoreState(file, contents) {
 // Verify the full restore before swapping directories. Only one writer can
 // commit a given target. A failed rollback leaves its backup in the lock.
 export async function restoreHistory(target, stateFile, prepare) {
+  if (resolve(stateFile).startsWith(resolve(target) + sep))
+    throw new Error("Restore state must be outside the history directory");
   await mkdir(dirname(target), { recursive: true });
   const work = await mkdtemp(join(dirname(target), ".footpath-restore-"));
   const lock = target + ".restoring";
@@ -98,15 +101,11 @@ export async function readHistoryIndex(directory) {
     !/^[a-f0-9]{64}\.bin$/.test(version.index)
   )
     throw new Error("Unsupported history version");
-  if (
-    (await sha256(join(directory, version.index))) !==
-    version.index.slice(0, -4)
-  )
+  const bytes = await readFile(join(directory, version.index));
+  if (sha256Bytes(bytes) !== version.index.slice(0, -4))
     throw new Error("History index checksum mismatch");
   const history = JSON.parse(
-    gunzipSync(await readFile(join(directory, version.index)), {
-      maxOutputLength: 256 * 1024 * 1024,
-    }),
+    gunzipSync(bytes, { maxOutputLength: 256 * 1024 * 1024 }),
   );
   if (
     history.format !== "footpath-studio-collection-v1" ||
@@ -114,6 +113,11 @@ export async function readHistoryIndex(directory) {
     !history.runs.length
   )
     throw new Error("Invalid history collection");
+  if (
+    history.manifest?.revision &&
+    history.manifest.revision !== version.revision
+  )
+    throw new Error("History index and revision disagree");
   return { version, history };
 }
 
@@ -128,18 +132,13 @@ export function historyFiles(index, runs) {
 }
 
 export async function verifyHistory(directory, expected = {}) {
-  const files = (await readdir(directory)).sort();
-  if (!files.length || files.some((file) => !DATA_FILE.test(file)))
+  const entries = await readdir(directory, { withFileTypes: true });
+  if (
+    !entries.length ||
+    entries.some((e) => !e.isFile() || !DATA_FILE.test(e.name))
+  )
     throw new Error("Unexpected file in history directory");
-  for (const file of files) {
-    if (!(await lstat(join(directory, file))).isFile())
-      throw new Error(`History must contain regular files: ${file}`);
-    if (
-      file.endsWith(".bin") &&
-      (await sha256(join(directory, file))) !== file.slice(0, -4)
-    )
-      throw new Error(`History checksum mismatch: ${file}`);
-  }
+  const files = entries.map((e) => e.name).sort();
   const { version, history } = await readHistoryIndex(directory);
   const referenced = historyFiles(version.index, history.runs);
   if (
@@ -153,6 +152,13 @@ export async function verifyHistory(directory, expected = {}) {
     throw new Error("History file count mismatch");
   if (expected.revision && version.revision !== expected.revision)
     throw new Error("History revision mismatch");
+  if (expected.index && version.index !== expected.index)
+    throw new Error("History index mismatch");
+  for (const file of files) {
+    if (file === version.index || file === "version.json") continue;
+    if ((await sha256(join(directory, file))) !== file.slice(0, -4))
+      throw new Error(`History checksum mismatch: ${file}`);
+  }
   return {
     files,
     runCount: history.runs.length,

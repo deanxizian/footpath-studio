@@ -13,8 +13,7 @@ import sys
 import time
 
 from checkpoints import load_checks, save_checks
-from client import Stryd, SyncError, UTC, numeric_id
-from github import GitHub
+from client import AccessError, HTTP, Stryd, SyncError, UTC, as_json, numeric_id
 from publication import deploy_site
 from transform import FIELDS, SITE_FORMAT, TRANSFORM_VERSION, compact, compress, digest, median, pack_run, store_data
 
@@ -54,13 +53,16 @@ def synchronize(stryd, state, history, directory, maximum=100, recheck_all=False
         checked = checks.get(identifier, {})
         recent = activity['timestamp'] >= now.timestamp() - 14 * 86400
         metadata = {key: activity.get(key) for key in ACTIVITY_FIELDS}
-        same_version = (old and old['activity'] == metadata and
-                        checked.get('sourceHash') == old.get('sourceHash'))
-        checked_current = same_version and checked.get('checked', '').startswith(stamp[:10])
-        if not old or recheck_all or recent and not checked_current:
-            # Only a published version with matching metadata can reuse its ETag.
-            etag = checked.get('etag') if same_version else None
-            candidates.append((old is not None, checked.get('attempted', ''), metadata, old, etag))
+        # A calendar edit or a failed publication can affect even an old run.
+        etag = None
+        cached = checked.get('sourceHash')
+        if old and old['activity'] == metadata and (not cached or cached == old.get('sourceHash')):
+            checked_today = cached and checked.get('checked', '').startswith(stamp[:10])
+            if not recheck_all and (not recent or checked_today):
+                continue
+            if cached:
+                etag = checked.get('etag')
+        candidates.append((old is not None, checked.get('attempted', ''), metadata, old, etag))
     candidates.sort(key=lambda v: (v[0], v[1], v[2]['timestamp'], str(v[2]['id'])))
     result['remaining'] = max(0, len(candidates) - maximum)
     for _, _, activity, old, etag in candidates[:maximum]:
@@ -90,10 +92,10 @@ def synchronize(stryd, state, history, directory, maximum=100, recheck_all=False
                 runs[identifier] = packed
                 result['revised' if old else 'new'] += 1
             check.update(checked=stamp, etag=response.headers.get('ETag'), sourceHash=source_hash)
+        except AccessError:
+            raise
         except SyncError as error:
             result['failed'].append({'activity': numeric_id(activity['id']), 'reason': str(error)})
-            if 'denied' in str(error) or 'session' in str(error):
-                break
         finally:
             time.sleep(.15)
     result['total'] = len(runs)
@@ -134,10 +136,16 @@ def apply_updates(directory, updates):
             file.unlink()
 
 
-def require_current_main(github, expected):
+def require_current_main(expected, http=None):
     if not re.fullmatch(r'[a-f0-9]{40}', expected or ''):
         raise SyncError('Cannot determine the checked-out workflow revision')
-    if github.call('GET', '/git/ref/heads/main')['object']['sha'] != expected:
+    repo, token = os.environ.get('GITHUB_REPOSITORY'), os.environ.get('GH_TOKEN')
+    if not re.fullmatch(r'[\w.-]+/[\w.-]+', repo or '') or not token:
+        raise SyncError('Configure GITHUB_REPOSITORY and GH_TOKEN')
+    reply = (http or HTTP()).request('GET', f'https://api.github.com/repos/{repo}/git/ref/heads/main',
+        {'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
+         'X-GitHub-Api-Version': '2022-11-28'})
+    if as_json(reply, 'GitHub')['object']['sha'] != expected:
         raise SyncError('Main changed during sync; rerun using the current main revision')
 
 
@@ -147,10 +155,8 @@ def main():
     maximum = int(os.environ.get('MAX_DOWNLOADS', '100'))
     if not 1 <= maximum <= 500:
         raise SyncError('MAX_DOWNLOADS must be between 1 and 500')
-    github = GitHub(os.environ.get('GITHUB_REPOSITORY'), os.environ.get('GH_TOKEN'))
     checkout = os.environ.get('GITHUB_SHA') or subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    check_main = lambda: require_current_main(github, checkout)
-    check_main()
+    require_current_main(checkout)
     if not os.environ.get('FOOTPATH_R2_ORIGIN'):
         raise SyncError('Configure FOOTPATH_R2_ORIGIN before synchronizing')
     shutil.rmtree(WORK, ignore_errors=True)
@@ -167,9 +173,9 @@ def main():
 
     def publish_history():
         candidate = WORK / 'candidate.json'
-        check_main()
+        require_current_main(checkout)
         node('scripts/publish-r2.mjs', 'stage', str(history / 'data'), str(candidate), r2=True)
-        check_main()
+        require_current_main(checkout)
         node('scripts/publish-r2.mjs', 'activate', baseline['snapshotId'], str(candidate), r2=True)
         return json.loads(candidate.read_text())
 
@@ -192,10 +198,11 @@ def main():
             save_checks(CHECKS, state)
         except (OSError, ValueError):
             print('Check progress could not be cached; the next run will rebuild it.', flush=True)
-    if result['new'] or result['revised'] or baseline['needsReferenceUpdate']:
+    changed = result['new'] or result['revised']
+    if changed or baseline['needsReferenceUpdate']:
         node('scripts/fetch-public-history.mjs', '--snapshot', baseline['snapshotId'],
              '--target', str(history), '--state', str(WORK / 'pinned.json'))
-        if result['new'] or result['revised']:
+        if changed:
             apply_updates(history / 'data', updates)
         baseline = publish_history()
         result['r2'] = 'published'
@@ -203,8 +210,9 @@ def main():
         result['r2'] = 'current'
     deployment_failed = False
     try:
-        check_main()
-        expected_files = {'index': baseline['index'], 'references': baseline['references'], 'analysis': baseline.get('analysis'), 'storageLayout': 'flat'}
+        require_current_main(checkout)
+        expected_files = {key: baseline.get(key) for key in ('index', 'references', 'analysis')}
+        expected_files.update(storageLayout='flat', dataOrigin=os.environ['FOOTPATH_R2_ORIGIN'].rstrip('/'))
         result['deployment'] = deploy_site(baseline['revision'], os.environ.get('VERCEL_DEPLOY_HOOK'),
             os.environ.get('STRYD_SITE_URL'), expected_files=expected_files)
     except SyncError as error:

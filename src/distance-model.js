@@ -91,8 +91,8 @@ export function selectDistanceStage(
   end = Math.max(first, last);
   const fullRange = !profile.available || (start === 0 && end === total);
   const rows = fullRange
-    ? run.eligible
-    : run.eligible.filter((row) => {
+    ? run.rows
+    : run.rows.filter((row) => {
         const distance = distanceAtTime(profile, row.time - run.startTime);
         return (
           distance !== null &&

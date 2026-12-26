@@ -11,6 +11,7 @@ MAX_BYTES = 8 * 1024 * 1024
 
 def clean_checks(state):
     result = {}
+    now = dt.datetime.now(dt.timezone.utc)
     checks = state.get('checks', {}) if isinstance(state, dict) else {}
     if not isinstance(checks, dict) or len(checks) > 20000:
         return result
@@ -23,9 +24,9 @@ def clean_checks(state):
             if isinstance(value, str) and len(value) <= 40:
                 try:
                     stamp = dt.datetime.fromisoformat(value)
-                    if stamp.tzinfo is not None and stamp <= dt.datetime.now(dt.timezone.utc):
+                    if stamp.tzinfo is not None and stamp <= now:
                         item[key] = stamp.astimezone(dt.timezone.utc).isoformat()
-                except ValueError:
+                except (ValueError, OverflowError):
                     pass
         value = check.get('sourceHash')
         if isinstance(value, str) and re.fullmatch(r'[a-f0-9]{64}', value):

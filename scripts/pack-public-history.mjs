@@ -1,21 +1,19 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
+import { writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { packMonthlyHistory } from "./monthly-history.mjs";
 import { resolveRepository } from "./history-source.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const args = process.argv.slice(2);
-const value = (flag, fallback) => {
-  const i = args.indexOf(flag);
-  if (i < 0) return fallback;
-  if (!args[i + 1] || args[i + 1].startsWith("--"))
-    throw new Error(`Missing ${flag} argument`);
-  return resolve(root, args[i + 1]);
-};
-const source = value("--source", join(root, "private-data"));
-const output = value("--output", join(root, ".cache/monthly-publication"));
+const { values } = parseArgs({
+  options: {
+    source: { type: "string", default: "private-data" },
+    output: { type: "string", default: ".cache/monthly-publication" },
+  },
+});
+const source = resolve(root, values.source);
+const output = resolve(root, values.output);
 const repository = resolveRepository({ cwd: root });
-await mkdir(output, { recursive: true });
 const manifest = await packMonthlyHistory(
   source,
   output,
@@ -32,5 +30,5 @@ await writeFile(
   JSON.stringify(manifest, null, 2) + "\n",
 );
 console.log(
-  `Prepared ${manifest.runCount} runs across ${manifest.months.length} monthly Releases in ${output}. No source files changed.`,
+  `Prepared ${manifest.runCount} runs across ${manifest.months.length} monthly archives in ${output}. No source files changed.`,
 );

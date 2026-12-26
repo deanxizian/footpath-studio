@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { distanceProfile, selectDistanceStage } from "../src/distance-model.js";
 import {
   DAY,
   cleanMean,
@@ -7,7 +8,6 @@ import {
   recentBaseline,
   aggregateRuns,
   footDifference,
-  selectStage,
   trendRows,
   trendChange,
   paceSeries,
@@ -129,7 +129,7 @@ test("baseline follows activity start rather than delayed footpath recording", (
     recentBaseline(runs, runs[1]).start,
     selectedRaw.activity.timestamp - 90 * DAY,
   );
-  assert.equal(selectStage(runs[1]).start, 0);
+  assert.equal(selectDistanceStage(runs[1], distanceProfile(runs[1])).start, 0);
   assert.equal(runs[1].duration, 170);
 });
 
@@ -153,9 +153,9 @@ test("default comparison includes all speeds, surfaces and footwear", () => {
     run("b", 0),
   ];
   const prepared = prepareRuns(raw);
-  assert.equal(prepared[0].eligible.length, 24);
+  assert.equal(prepared[0].rows.length, 24);
   assert.equal(recentBaseline(prepared, prepared[1]).runs.length, 2);
-  assert.ok(prepareRuns(raw, 4)[0].eligible.length < 24);
+  assert.equal(prepared[0].summary[1].xSpan.n, 12);
 });
 
 test("directional asymmetry reverses with foot order; missing feet and zero denominator are unavailable", () => {
@@ -186,22 +186,20 @@ test("baseline asymmetry uses only runs where both feet are available", () => {
   close(summary.difference.ySpan.mean, 200 / 11);
 });
 
-test("time windows preserve real elapsed time, keep fixed outlier limits, and include final samples", () => {
+test("the last kilometer interval keeps the full outlier bounds and final samples", () => {
   const raw = run("a", 0, 10, 12, 60);
   raw.rows.forEach((row, i) => {
     row.ySpan += Math.floor(i / 2) % 3;
   });
   raw.rows.at(-2).ySpan = 1000;
   const [value] = prepareRuns([raw]);
-  const last = selectStage(value, {
-    segmented: true,
-    position: 100,
-    minutes: 1,
+  const profile = distanceProfile(value);
+  const last = selectDistanceStage(value, profile, {
+    start: profile.totalKm - 0.2,
   });
-  assert.equal(last.end, value.duration);
-  assert.equal(last.start, value.duration - 60);
+  assert.equal(last.end, profile.totalKm);
   assert.equal(last.summary[1].ySpan.excluded, 1);
-  assert.ok(last.rows.includes(value.eligible.at(-1)));
+  assert.ok(last.rows.includes(value.rows.at(-1)));
   assert.deepEqual(last.summary[1].ySpan.bounds, value.summary[1].ySpan.bounds);
 });
 
@@ -211,10 +209,9 @@ test("an unrecorded middle interval produces no values and pace gaps remain null
     (row) => row.time < raw.start + 100 || row.time >= raw.start + 800,
   );
   const [value] = prepareRuns([raw]);
-  const middle = selectStage(value, {
-    segmented: true,
-    position: 50,
-    minutes: 2,
+  const middle = selectDistanceStage(value, distanceProfile(value), {
+    start: 1,
+    end: 2,
   });
   assert.equal(middle.rows.length, 0);
   assert.equal(middle.summary[1].ySpan.mean, null);

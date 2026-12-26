@@ -2,6 +2,7 @@
 """Incrementally archive the account's uploaded Stryd Footpath records."""
 import datetime as dt
 import json
+import math
 import re
 import time
 import urllib.error
@@ -17,6 +18,10 @@ MAX_BODY = 256 * 1024 * 1024
 
 class SyncError(Exception):
     """Safe user-facing error. Never put response bodies, tokens or signed URLs here."""
+
+
+class AccessError(SyncError):
+    """Stop the sync before publishing a partial result."""
 
 
 @dataclass
@@ -127,9 +132,9 @@ class Stryd:
         except SyncError as error:
             # Stop this run after an uncertain refresh response. The next run
             # can authenticate from the password without any saved session.
-            raise SyncError('Stryd session refresh failed: ' + str(error)) from None
+            raise AccessError('Stryd session refresh failed: ' + str(error)) from None
         except Exception:
-            raise SyncError('Stryd session refresh failed; retry the workflow to sign in again') from None
+            raise AccessError('Stryd session refresh failed; retry the workflow to sign in again') from None
 
     def _refresh(self):
         if not self.session.get('refresh_token') or not self.session.get('client_id'):
@@ -155,18 +160,25 @@ class Stryd:
             self.refresh()
             reply = self.http.request('GET', API + path, {'Authorization': 'Bearer: ' + self.session['access_token']})
         if reply.status in (401, 403):
-            raise SyncError(f'Stryd access denied (HTTP {reply.status}); no permission bypass attempted')
+            raise AccessError(f'Stryd access denied (HTTP {reply.status})')
         return reply
 
     def page(self, **parameters):
         base = f'/b/api/v1/users/{urllib.parse.quote(self.session["user_id"], safe="")}/calendar?'
         query = {'limit': 120, 'fields': 'ua', 'include_deleted': 'false', **parameters}
         body = as_json(self.get(base + urllib.parse.urlencode(query)), 'Stryd calendar')
-        activities = body.get('activities')
-        if 'activities' in body and activities is None:
+        if not isinstance(body, dict) or 'activities' not in body:
+            raise SyncError('Stryd calendar format changed')
+        activities = body['activities']
+        if activities is None:
             return []
         if not isinstance(activities, list):
             raise SyncError('Stryd calendar format changed')
+        for activity in activities:
+            stamp = activity.get('timestamp') if isinstance(activity, dict) else None
+            if type(stamp) not in (int, float) or not math.isfinite(stamp):
+                raise SyncError('Calendar activity has no valid timestamp')
+            numeric_id(activity.get('id'))
         return activities
 
     def calendar(self):
@@ -178,9 +190,6 @@ class Stryd:
             if not page:
                 return sorted(by_id.values(), key=lambda a: (a['timestamp'], str(a['id'])))
             for activity in page:
-                if not isinstance(activity.get('timestamp'), (int, float)):
-                    raise SyncError('Calendar activity has no timestamp')
-                numeric_id(activity['id'])
                 by_id.setdefault(str(activity['id']), activity)
             oldest = int(min(a['timestamp'] for a in page))
             if cursor is not None and oldest > cursor:
@@ -190,7 +199,6 @@ class Stryd:
             if len(boundary) >= 120 or any(not oldest - 1 <= a['timestamp'] <= oldest + 1 for a in boundary):
                 raise SyncError('Calendar boundary could not be paginated safely')
             for activity in boundary:
-                numeric_id(activity['id'])
                 by_id.setdefault(str(activity['id']), activity)
             next_cursor = oldest - 1
             if cursor is not None and next_cursor >= cursor:
@@ -216,7 +224,7 @@ class Stryd:
         if raw.status in (404, 409):
             return None
         if raw.status in (401, 403):
-            raise SyncError('Footpath download was denied by storage')
+            raise AccessError('Footpath download was denied by storage')
         if raw.status != 200:
             raise SyncError(f'Footpath storage returned HTTP {raw.status}')
         return raw

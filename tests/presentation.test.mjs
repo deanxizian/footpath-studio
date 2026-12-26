@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   matchingRuns,
+  runOption,
   runStats,
   metricText,
   pct,
@@ -61,6 +62,19 @@ test("rounded percentages keep direction except at zero", () => {
     "0.0%",
     "+2.7%",
   ]);
+});
+
+test("run picker and search use Shanghai time across UTC day boundaries", () => {
+  const item = runOption({
+    id: "a",
+    startTime: Date.parse("2026-09-14T17:00:00Z") / 1000,
+    activity: { name: "Moderate Tempo Run", distance: 6250 },
+  });
+  assert.equal(item.label, "2026/09/15  01:00");
+  assert.equal(item.detail, "6.25 km");
+  assert.deepEqual(matchingRuns([item], "2026-09-15"), [item]);
+  assert.deepEqual(matchingRuns([item], "tempo"), [item]);
+  assert.deepEqual(matchingRuns([item], "2026/09/14"), []);
 });
 
 test("run menu searches local dates across years without matching time or name by accident", () => {
