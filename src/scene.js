@@ -5,6 +5,10 @@ import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { COLORS, CENTIMETERS_PER_METER, plotPoint } from "./model.js";
 
+const { lerp, smoothstep } = THREE.MathUtils;
+const heading = (v) => Math.atan2(v.y, v.x);
+const incline = (v) => Math.atan2(v.z, Math.hypot(v.x, v.y));
+
 const coordinateTick = (value) =>
   Number((value * CENTIMETERS_PER_METER).toFixed(2)).toString();
 
@@ -30,7 +34,7 @@ function label(text, position, dimension) {
   context.font = "500 44px system-ui, sans-serif";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = "#929da9";
+  context.fillStyle = "#526479";
   context.fillText(text, 128, 48);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -43,6 +47,7 @@ function label(text, position, dimension) {
   );
   sprite.position.set(...position);
   sprite.userData.axisLabel = true;
+  sprite.userData.textWidth = context.measureText(text).width / 44;
   sprite.userData.isAxisName = /^[XYZ](?: \(cm\))?$/.test(text);
   sprite.userData.dimension = dimension;
   return sprite;
@@ -54,13 +59,12 @@ export class FootpathScene {
     this.width = container.clientWidth;
     this.height = container.clientHeight;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color("#12151a");
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
     this.camera.up.set(0, 0, 1);
     this.labelDirection = new THREE.Vector3();
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: false,
+      alpha: true,
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -72,7 +76,9 @@ export class FootpathScene {
     this.controls.dampingFactor = 0.1;
     this.controls.minZoom = 0.25;
     this.controls.maxZoom = 15;
+    this.motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
     this.onInteract = () => {
+      this.orbit = null;
       this.view = "free";
       onInteract?.();
     };
@@ -81,13 +87,17 @@ export class FootpathScene {
     this.grid = new THREE.Group();
     this.scene.add(this.grid, this.curves);
     this.visibleSides = { 1: true, 2: true };
+    this.axesVisible = false;
     this.view = "3d";
     // OrbitControls emits changes during damping, then stops when the view settles.
     this.requestRender = () => {
       if (this.frame != null) return;
-      this.frame = requestAnimationFrame(() => {
+      this.frame = requestAnimationFrame((now) => {
         this.frame = null;
-        this.controls.update();
+        if (this.orbit) this.advanceView(now);
+        else this.controls.update();
+        if (this.fade) this.advanceEmphasis(now);
+        if (this.orbit || this.fade) this.requestRender();
         this.updateLabelScale();
         this.renderer.render(this.scene, this.camera);
       });
@@ -115,14 +125,31 @@ export class FootpathScene {
   }
 
   updateLabelScale() {
+    if (!this.axesVisible) return;
     this.updateLabelVisibility();
+    this.camera.updateMatrixWorld();
+    // Axis names are inserted first. Skip ticks that would cover a label.
+    const labels = [];
     for (const sprite of this.grid.children) {
-      if (!sprite.userData.axisLabel) continue;
+      if (!sprite.userData.axisLabel || !sprite.visible) continue;
       const pixels = sprite.userData.isAxisName
         ? 14
         : this.width < 600
           ? 10
           : 11;
+      const pos = sprite.position.clone().project(this.camera);
+      const x = (pos.x * this.width) / 2,
+        y = (pos.y * this.height) / 2;
+      const half = (pixels * sprite.userData.textWidth) / 2 + 3;
+      if (
+        labels.some(
+          (l) => Math.abs(l.x - x) < l.half + half && Math.abs(l.y - y) < 15,
+        )
+      ) {
+        sprite.visible = false;
+        continue;
+      }
+      labels.push({ x, y, half });
       const height = (pixels * 96) / 44 / (this.height * this.camera.zoom);
       sprite.scale.set((height * 256) / 96, height, 1);
     }
@@ -162,11 +189,16 @@ export class FootpathScene {
       material.resolution.set(this.width, this.height);
       const line = new Line2(geometry, material);
       if (segment.dashed) line.computeLineDistances();
-      line.userData.side = segment.side;
+      line.userData = {
+        side: segment.side,
+        opacity: material.opacity,
+        width: material.linewidth,
+      };
       line.visible = this.visibleSides[segment.side];
       line.renderOrder = 5;
       this.curves.add(line);
     }
+    this.paintEmphasis();
     // Scrubbing usually changes only the curves. Keep the grid, pan and zoom.
     if (preserveCamera && this.box?.equals(box)) {
       this.requestRender();
@@ -176,13 +208,54 @@ export class FootpathScene {
     this.center = box.getCenter(new THREE.Vector3());
     disposeGroup(this.grid);
     this.makeGrid();
-    this.setView(this.view === "free" ? "3d" : this.view);
+    if (this.view === "free") {
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      this.controls.target.copy(this.center);
+      this.camera.position.copy(this.center).add(offset);
+      this.fit();
+      this.requestRender();
+    } else this.setView(this.view);
   }
 
   setVisibleSides(sides) {
     this.visibleSides = sides;
     for (const line of this.curves.children)
       line.visible = sides[line.userData.side];
+    this.requestRender();
+  }
+
+  setEmphasis(side) {
+    const to = side === 1 ? -1 : side === 2 ? 1 : 0;
+    const from = this.emphasis ?? 0;
+    this.fade = { from, to, start: performance.now() };
+    if (!this.motion?.matches || from === to) this.advanceEmphasis(Infinity);
+    this.requestRender();
+  }
+
+  advanceEmphasis(now) {
+    const { from, to, start } = this.fade;
+    const t = this.motion?.matches ? smoothstep(now - start, 0, 180) : 1;
+    this.emphasis = lerp(from, to, t);
+    this.paintEmphasis();
+    if (t === 1) this.fade = null;
+  }
+
+  paintEmphasis() {
+    for (const line of this.curves.children) {
+      const { side, opacity, width } = line.userData;
+      const strength = (this.emphasis ?? 0) * (side === 1 ? -1 : 1);
+      line.material.opacity = opacity * (1 + 0.76 * Math.min(strength, 0));
+      line.material.linewidth = width + 0.9 * Math.max(strength, 0);
+    }
+  }
+
+  setAxesVisible(visible) {
+    if (this.axesVisible === visible) return;
+    this.axesVisible = visible;
+    if (!this.box) return;
+    disposeGroup(this.grid);
+    this.makeGrid();
+    this.fit();
     this.requestRender();
   }
 
@@ -201,8 +274,13 @@ export class FootpathScene {
     const upper = [b.max.x, b.max.y, b.max.z].map(
       (n) => Math.ceil(n / gridStep) * gridStep,
     );
-    // Rounded tick bounds already leave room around the paths.
-    // Avoid an extra grid cell that would make camera fitting shrink them.
+    // Let the plain floor extend past the curves. Keep measured axes tight.
+    if (!this.axesVisible) {
+      for (const axis of [0, 1]) {
+        lower[axis] -= 2 * gridStep;
+        upper[axis] += 2 * gridStep;
+      }
+    }
     const vertices = [];
     const add = (a, c) => vertices.push(...a, ...c);
     for (let x = lower[0]; x <= upper[0] + 1e-8; x += gridStep)
@@ -217,16 +295,17 @@ export class FootpathScene {
     this.grid.add(
       new THREE.LineSegments(
         geometry,
-        new THREE.LineBasicMaterial({ color: "#2b323c" }),
+        new THREE.LineBasicMaterial({ color: "#e6ebfb" }),
       ),
     );
+    if (!this.axesVisible) return;
     const line = (start, end) => {
       const g = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(...start),
         new THREE.Vector3(...end),
       ]);
       this.grid.add(
-        new THREE.Line(g, new THREE.LineBasicMaterial({ color: "#55616e" })),
+        new THREE.Line(g, new THREE.LineBasicMaterial({ color: "#bdc9da" })),
       );
     };
     line([lower[0], 0, 0], [upper[0], 0, 0]);
@@ -258,6 +337,7 @@ export class FootpathScene {
   }
 
   updateLabelVisibility() {
+    if (!this.axesVisible) return;
     const direction = this.camera.getWorldDirection(this.labelDirection);
     const hidden =
       Math.abs(direction.z) > 0.985
@@ -272,28 +352,67 @@ export class FootpathScene {
         item.visible = item.userData.dimension !== hidden;
   }
 
-  setView(view) {
+  setView(view, animate = false) {
     if (!this.box) return;
-    this.view = view;
-    // Clear the drag's remaining inertia before applying a fixed projection.
-    const damping = this.controls.enableDamping;
-    this.controls.enableDamping = false;
-    this.controls.update();
-    this.camera.up.set(0, 0, 1);
     const offsets = {
-      "3d": [-1.8, -1.8, 0.9],
+      "3d": [-1.55, -2.15, 0.26],
       side: [0, -3, 0],
       back: [-3, 0, 0],
       top: [0, -0.00001, 3],
     };
-    const offset = offsets[view] ?? offsets["3d"];
-    this.controls.target.copy(this.center);
-    this.camera.position.copy(this.center).add(new THREE.Vector3(...offset));
-    this.camera.lookAt(this.center);
+    const end = new THREE.Vector3(...(offsets[view] ?? offsets["3d"]));
+    const target = this.controls.target.clone();
+    const start = this.camera.position.clone().sub(target);
+    const bearing = heading(end) - heading(start);
+    // Flush drag inertia and orbit along the shorter arc, never through the data.
+    const damping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
     this.controls.update();
     this.controls.enableDamping = damping;
-    this.fit();
+    this.camera.up.set(0, 0, 1);
+    this.orbit = {
+      target,
+      start,
+      end,
+      turn: Math.atan2(Math.sin(bearing), Math.cos(bearing)),
+      started: performance.now(),
+      zoom: this.camera.zoom,
+    };
+    const smooth = animate && this.motion?.matches && view !== this.view;
+    this.view = view;
+    this.advanceView(smooth ? this.orbit.started : Infinity);
     this.requestRender();
+  }
+
+  advanceView(now) {
+    const { target, start, end, turn, started, zoom } = this.orbit;
+    const t = this.motion?.matches ? smoothstep(now - started, 0, 440) : 1;
+    this.controls.target.lerpVectors(target, this.center, t);
+    const angle = heading(start) + turn * t;
+    const pitch = lerp(incline(start), incline(end), t);
+    const radius = lerp(start.length(), end.length(), t);
+    const flat = radius * Math.cos(pitch);
+    if (t === 1) {
+      this.camera.position.copy(end);
+      this.orbit = null;
+    } else {
+      this.camera.position.set(
+        flat * Math.cos(angle),
+        flat * Math.sin(angle),
+        radius * Math.sin(pitch),
+      );
+    }
+    this.camera.position.add(this.controls.target);
+    this.camera.lookAt(this.controls.target);
+    this.controls.update();
+    this.fit();
+    if (t < 1) {
+      this.camera.zoom = Math.min(
+        this.camera.zoom,
+        lerp(zoom, this.camera.zoom, t),
+      );
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   fit() {
@@ -304,7 +423,9 @@ export class FootpathScene {
     this.updateLabelVisibility();
     let maxX = 0,
       maxY = 0;
-    const padding = this.box.getSize(new THREE.Vector3()).length() * 0.03;
+    const padding =
+      this.box.getSize(new THREE.Vector3()).length() *
+      (this.axesVisible ? 0.03 : 0.012);
     const box = this.box.clone().expandByScalar(padding);
     for (const x of [box.min.x, box.max.x])
       for (const y of [box.min.y, box.max.y])
@@ -317,14 +438,21 @@ export class FootpathScene {
     for (const item of this.grid.children) {
       if (!item.userData.axisLabel || !item.visible) continue;
       const projected = item.position.clone().project(this.camera);
-      maxX = Math.max(maxX, Math.abs(projected.x));
-      maxY = Math.max(maxY, Math.abs(projected.y));
+      maxX = Math.max(
+        maxX,
+        Math.abs(projected.x) / Math.max(0.5, 1 - 50 / this.width),
+      );
+      maxY = Math.max(
+        maxY,
+        Math.abs(projected.y) / Math.max(0.5, 1 - 18 / this.height),
+      );
     }
     this.camera.zoom = 0.94 / Math.max(maxX, maxY, 0.01);
     this.camera.updateProjectionMatrix();
   }
 
   copyCamera(source) {
+    this.orbit = null;
     this.view = source.view;
     const pan = source.controls.target.clone().sub(source.center);
     const offset = source.camera.position.clone().sub(source.controls.target);

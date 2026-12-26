@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Brand } from "./StudioControls.jsx";
 import App from "./App.jsx";
 import { loadHistory } from "./site-data.js";
 import { createDemoSession } from "./demo.js";
@@ -33,14 +34,14 @@ function Studio() {
   if (loaded) return <App history={loaded.history} source={loaded.source} />;
   return (
     <main className="studio-loading">
-      <h1>Footpath Studio</h1>
+      <Brand />
       {error ? (
         <>
           <p role="alert">{error}</p>
           <button onClick={() => setAttempt((n) => n + 1)}>重试</button>
         </>
       ) : (
-        <p role="status">正在加载历史数据…</p>
+        <p role="status">正在加载跑步记录…</p>
       )}
     </main>
   );

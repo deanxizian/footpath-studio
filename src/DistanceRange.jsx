@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { valueText } from "./presentation.js";
 
 export const RANGE_STEPS = 1000;
 
@@ -45,6 +46,10 @@ export default function DistanceRange({ range, onChange, totalKm, disabled }) {
           }}
         />
       ))}
+      <div className="distance-labels" aria-hidden="true">
+        <span>{disabled ? "—" : "0.00"}</span>
+        <span>{valueText(totalKm, 2)}</span>
+      </div>
     </div>
   );
 }
