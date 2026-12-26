@@ -76,12 +76,11 @@ export default function App({ history, source = "archive" }) {
   const [distanceRange, setDistanceRange] = useState([0, RANGE_STEPS]);
   const latest = prepared.at(-1);
   const selectedIndex = prepared.findIndex((run) => run.id === selectedId);
-  const {
-    selected,
-    ready: detailReady,
-    error: detailError,
-    retry: retryDetail,
-  } = useAnalysisRun(prepared[selectedIndex] ?? latest, history.latest);
+  const detail = useAnalysisRun(
+    prepared[selectedIndex] ?? latest,
+    history.latest,
+  );
+  const { selected } = detail;
   const baseline = useMemo(
     () =>
       history.baselines?.[baselineDays] ??
@@ -142,17 +141,15 @@ export default function App({ history, source = "archive" }) {
       <main className="studio-layout">
         <TrajectoryPanel
           emphasis={emphasis}
-          selected={selected}
           baseline={baseline}
           allRuns={prepared}
           stage={stage}
-          detailError={detailError}
-          retryDetail={retryDetail}
+          detail={detail}
         >
           <Timeline
             distance={distance}
             stage={stage}
-            loading={!detailReady && !detailError}
+            loading={!detail.ready && !detail.error}
             selected={selected}
             range={distanceRange}
             onChange={setDistanceRange}

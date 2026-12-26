@@ -100,7 +100,7 @@ test("missing distance mapping preserves whole-run observations and metrics", ()
     assert.equal(profile.available, false);
     const stage = selectDistanceStage(run, profile, { start: 0.1, end: 0.2 });
     assert.equal(stage.fullRange, true);
-    assert.equal(stage.rows, run.eligible);
+    assert.equal(stage.rows, run.rows);
     assert.equal(stage.summary, run.summary);
     assert.deepEqual(distancePaceSeries(run, profile), []);
   }
@@ -141,10 +141,10 @@ test("full precision end includes the final samples; whole range reuses the full
     end: profile.totalKm,
   });
   assert.equal(final.end, 13.183);
-  assert.ok(final.rows.includes(run.eligible.at(-1)));
+  assert.ok(final.rows.includes(run.rows.at(-1)));
   const full = selectDistanceStage(run, profile);
   assert.equal(full.fullRange, true);
-  assert.equal(full.rows, run.eligible);
+  assert.equal(full.rows, run.rows);
   assert.equal(full.summary, run.summary);
 });
 

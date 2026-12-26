@@ -46,7 +46,7 @@ export default defineConfig(async ({ command, mode }) => {
     return referencePromise;
   };
   return {
-    // Only an explicitly fetched, owner-approved release can enter a history build.
+    // Never copy the local archive or default public directory into a build.
     publicDir: publishedHistory ? publicDirectory : false,
     define: {
       "import.meta.env.VITE_FOOTPATH_DATA_ORIGIN": JSON.stringify(origin),
@@ -57,77 +57,61 @@ export default defineConfig(async ({ command, mode }) => {
         JSON.stringify(referencePath),
     },
     plugins: [
-      ...(referencePath && !origin
-        ? [
-            {
-              name: "trajectory-references",
-              async buildStart() {
-                if (publishedHistory)
-                  this.emitFile({
-                    type: "asset",
-                    fileName: referencePath.slice(1),
-                    source: await references(),
-                  });
-              },
-              configureServer(server) {
-                server.middlewares.use(async (req, res, next) => {
-                  if (
-                    req.url !== referencePath ||
-                    !["GET", "HEAD"].includes(req.method)
-                  )
-                    return next();
-                  try {
-                    const bytes = gzipSync(await references());
-                    res.setHeader("Content-Type", "application/json");
-                    res.setHeader("Content-Encoding", "gzip");
-                    res.setHeader("Content-Length", bytes.length);
-                    res.setHeader("Cache-Control", "no-cache");
-                    res.end(req.method === "HEAD" ? undefined : bytes);
-                  } catch {
-                    res.statusCode = 500;
-                    res.end("Trajectory references could not be prepared");
-                  }
-                });
-              },
-            },
-          ]
-        : []),
-      ...(localArchive
-        ? [
-            {
-              name: "local-archive",
-              configureServer(server) {
-                server.middlewares.use(async (req, res, next) => {
-                  if (!["GET", "HEAD"].includes(req.method)) return next();
-                  const match = req.url?.match(
-                    /^\/data\/(version\.json|[a-f0-9]{64}\.bin)$/,
-                  );
-                  if (!match) return next();
-                  const path = join(directory, match[1]);
-                  try {
-                    const info = await stat(path);
-                    if (!info.isFile()) return next();
-                    res.setHeader(
-                      "Content-Type",
-                      match[1] === "version.json"
-                        ? "application/json"
-                        : "application/octet-stream",
-                    );
-                    res.setHeader("Cache-Control", "no-store");
-                    res.setHeader("Content-Length", info.size);
-                    if (req.method === "HEAD") return res.end();
-                    const stream = createReadStream(path);
-                    stream.on("error", () => res.destroy());
-                    stream.pipe(res);
-                  } catch {
-                    res.statusCode = 404;
-                    res.end("Local archive not found");
-                  }
-                });
-              },
-            },
-          ]
-        : []),
+      {
+        name: "footpath-history",
+        async buildStart() {
+          if (publishedHistory && !origin)
+            this.emitFile({
+              type: "asset",
+              fileName: referencePath.slice(1),
+              source: await references(),
+            });
+        },
+        configureServer(server) {
+          if (!localArchive) return;
+          server.middlewares.use(async (req, res, next) => {
+            if (!["GET", "HEAD"].includes(req.method)) return next();
+            if (req.url === referencePath) {
+              try {
+                const bytes = gzipSync(await references());
+                res.setHeader("Content-Type", "application/json");
+                res.setHeader("Content-Encoding", "gzip");
+                res.setHeader("Content-Length", bytes.length);
+                res.setHeader("Cache-Control", "no-cache");
+                res.end(req.method === "HEAD" ? undefined : bytes);
+              } catch {
+                res.statusCode = 500;
+                res.end("Trajectory references could not be prepared");
+              }
+              return;
+            }
+            const match = req.url?.match(
+              /^\/data\/(version\.json|[a-f0-9]{64}\.bin)$/,
+            );
+            if (!match) return next();
+            const path = join(directory, match[1]);
+            try {
+              const info = await stat(path);
+              if (!info.isFile()) return next();
+              res.setHeader(
+                "Content-Type",
+                match[1] === "version.json"
+                  ? "application/json"
+                  : "application/octet-stream",
+              );
+              res.setHeader("Cache-Control", "no-store");
+              res.setHeader("Content-Length", info.size);
+              if (req.method === "HEAD") return res.end();
+              const stream = createReadStream(path);
+              stream.on("error", () => res.destroy());
+              stream.pipe(res);
+            } catch {
+              res.statusCode = 404;
+              res.end("Local archive not found");
+            }
+          });
+        },
+      },
     ],
   };
 });

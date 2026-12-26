@@ -1,15 +1,15 @@
 /* Keep the same side in focus across the measurements and both charts. */
 .studio[data-emphasis="1"] [data-foot="1"]:not(circle) {
-  color: #b34907;
+  color: var(--left-text);
 }
 .studio[data-emphasis="2"] [data-foot="2"]:not(circle) {
-  color: #1c5dd2;
+  color: var(--right-text);
 }
 .studio[data-emphasis="1"]
   :is(.series-right, .studio-history-plot circle[data-foot="2"]),
 .studio[data-emphasis="2"]
   :is(.series-left, .studio-history-plot circle[data-foot="1"]) {
-  opacity: 0.24;
+  opacity: var(--dim-opacity);
 }
 .studio[data-emphasis="1"] .foot-left::before,
 .studio[data-emphasis="2"] .foot-right::before {

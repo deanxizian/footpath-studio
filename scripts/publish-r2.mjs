@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { inBatches } from "./history-transfer.mjs";
 import { verifyHistory } from "./history-files.mjs";
 import {
   HEAD_KEY,
@@ -71,37 +72,19 @@ async function stage(directory) {
       .map((name) => [name, join(directory, name)]),
     ...analysis.files.map((name) => [name, join(work, name)]),
   ];
-  let written = 0;
-  for (let i = 0; i < binaries.length; i += 8) {
-    const batch = await Promise.all(
-      binaries
-        .slice(i, i + 8)
-        .map(([name, path]) =>
-          putImmutable(inventory, name, path, "application/octet-stream"),
-        ),
-    );
-    written += batch.filter(Boolean).length;
+  const uploaded = await inBatches(binaries, 8, ([name, path]) =>
+    putImmutable(inventory, name, path, "application/octet-stream"),
+  );
+  let written = uploaded.filter(Boolean).length;
+  for (const [name, content] of [
+    [referenceKey(references), refs],
+    [snapshotKey(id), bytes],
+  ]) {
+    const path = join(work, name);
+    await writeFile(path, content);
+    if (await putImmutable(inventory, name, path, "application/json"))
+      written++;
   }
-  const refPath = join(work, "references.json");
-  await writeFile(refPath, refs);
-  written += Number(
-    await putImmutable(
-      inventory,
-      referenceKey(references),
-      refPath,
-      "application/json",
-    ),
-  );
-  const immutable = join(work, "snapshot.json");
-  await writeFile(immutable, bytes);
-  written += Number(
-    await putImmutable(
-      inventory,
-      snapshotKey(id),
-      immutable,
-      "application/json",
-    ),
-  );
   await readSnapshot(origin, id);
   await writeFile(candidatePath, bytes);
   console.log(

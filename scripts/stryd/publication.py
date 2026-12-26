@@ -1,5 +1,4 @@
 """Refresh the existing Vercel site after an R2 snapshot is activated."""
-import json
 import re
 import time
 import urllib.parse
@@ -16,16 +15,17 @@ def deploy_site(revision, hook, site, http=None, pause=time.sleep, attempts=60, 
         raise SyncError('Configure STRYD_SITE_URL with the HTTPS production origin')
     http = http or HTTP()
     def current():
-        try:
-            reply = http.request('GET', site.rstrip('/') + '/data/version.json?sync=' + str(time.time_ns()),
-                                 {'Cache-Control': 'no-cache'})
-            if reply.status != 200:
-                return False
-            version = json.loads(reply.body)
-            return (version.get('revision') == revision and
-                    all(version.get(k) == v for k, v in (expected_files or {}).items()))
-        except (SyncError, ValueError):
+        reply = http.request('GET', site.rstrip('/') + '/data/version.json?sync=' + str(time.time_ns()),
+                             {'Cache-Control': 'no-cache'})
+        if reply.status == 404:
             return False
+        version = as_json(reply, 'Production data version')
+        if not isinstance(version, dict) or not version.get('revision'):
+            raise SyncError('Invalid production data version')
+        return (version['revision'] == revision and
+                all(version.get(k) == v for k, v in (expected_files or {}).items()))
+
+    # Do not trigger a build when the initial version check itself failed.
     if current():
         return 'current'
     # Hook is deliberately kept out of logs and all build subprocess environments.
@@ -35,6 +35,9 @@ def deploy_site(revision, hook, site, http=None, pause=time.sleep, attempts=60, 
         raise SyncError('Vercel did not acknowledge the deployment request')
     for _ in range(attempts):
         pause(10)
-        if current():
-            return 'updated'
+        try:
+            if current():
+                return 'updated'
+        except SyncError:
+            continue  # A transient error during deployment can be retried without another POST.
     raise SyncError('Production did not reach the published data revision; the next sync will retry deployment')

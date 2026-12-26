@@ -10,8 +10,8 @@ import urllib.request
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/stryd'))
-from client import Reply, SafeRedirect, Stryd, SyncError, UTC
-from sync import synchronize, node
+from client import AccessError, Reply, SafeRedirect, Stryd, SyncError, UTC
+from sync import synchronize, node, read_history
 from transform import pack_run, digest
 
 SESSION = dict(user_id='test-user', access_token='test-access', refresh_token='test-refresh', client_id='test-client')
@@ -73,14 +73,25 @@ class FetchTests(unittest.TestCase):
         source, state = FakeStryd([activity(days=200)]), {}
         result = synchronize(source, state, {'runs': []}, self.directory, now=NOW)
         self.assertEqual((result['new'], result['total']), (1, 1))
-        from sync import read_history
         history = read_history(self.directory)
         self.assertEqual(history['runs'][0]['id'], '101')
         result = synchronize(source, state, history, self.directory, now=NOW)
         self.assertEqual((result['new'], len(source.calls)), (0, 1))
 
+    def test_old_metadata_changes_are_picked_up_without_a_full_rescan(self):
+        act, state = activity(days=180), {}
+        source = FakeStryd([act])
+        synchronize(source, state, {'runs': []}, self.directory, now=NOW)
+        history = read_history(self.directory)
+        synchronize(source, {}, history, self.directory, now=NOW)
+        self.assertEqual(len(source.calls), 1)
+        act['distance'] = 5200
+        result = synchronize(source, state, history, self.directory, now=NOW)
+        self.assertEqual(result['revised'], 1)
+        self.assertEqual(source.calls, [(1, None), (1, None)])
+        self.assertEqual(read_history(self.directory)['runs'][0]['activity']['distance'], 5200)
+
     def test_recent_etag_recheck_and_metadata_update(self):
-        from sync import read_history
         act, state = activity(), {}
         source = FakeStryd([act])
         synchronize(source, state, {'runs': []}, self.directory, now=NOW)
@@ -96,7 +107,6 @@ class FetchTests(unittest.TestCase):
         self.assertIn('Renamed run', read_history(self.directory)['runs'][0]['title'])
 
     def test_unpublished_revision_is_retried_same_day(self):
-        from sync import read_history
         act, state = activity(), {}
         source = FakeStryd([act])
         synchronize(source, state, {'runs': []}, self.directory, now=NOW)
@@ -105,12 +115,12 @@ class FetchTests(unittest.TestCase):
         source.responses[1] = Reply(200, raw(act, speed=4), {'ETag': 'revised'})
         synchronize(source, state, baseline, self.directory, now=NOW)
         # Simulate failure before the new data was published; the baseline is old.
-        again = synchronize(source, state, baseline, self.directory, now=NOW)
-        self.assertEqual(again['revised'], 1)
-        self.assertEqual(source.calls[-1], (1, None))
+        for days in (0, 30):
+            again = synchronize(source, state, baseline, self.directory, now=NOW + dt.timedelta(days=days))
+            self.assertEqual(again['revised'], 1)
+            self.assertEqual(source.calls[-1], (1, None))
 
     def test_same_day_metadata_change_retries_until_published(self):
-        from sync import read_history
         act, state = activity(), {}
         source = FakeStryd([act])
         synchronize(source, state, {'runs': []}, self.directory, now=NOW)
@@ -144,19 +154,31 @@ class FetchTests(unittest.TestCase):
         self.assertEqual((first['pending'], first['remaining'], second['new']), (1, 1, 1))
         self.assertEqual(source.calls[-1][0], 2)
 
+    def test_malformed_samples_do_not_block_other_runs_or_leak_details(self):
+        for field in [{'side': True}, {'positions': [{'x': 'private'}]}, {'timestamp': float('nan')},
+                      {'positions': [{'x': 1, 'y': 1, 'z': 1}] * 2},
+                      {'speed': float('inf')}, {'timestamp_frac': 'private'}]:
+            invalid = json.loads(raw(activity(1)))
+            invalid['foot_data_list'][0].update(field)
+            source = FakeStryd([activity(1), activity(2)], {1: reply(invalid)})
+            result = synchronize(source, {}, {'runs': []}, self.directory, now=NOW)
+            self.assertEqual((result['new'], len(result['failed'])), (1, 1))
+            self.assertNotIn('private', str(result['failed']))
+            self.assertEqual([r['id'] for r in read_history(self.directory)['runs']], ['102'])
+
     def test_access_denied_stops_before_more_downloads(self):
-        source = FakeStryd([activity(1), activity(2)], {1: SyncError('Stryd access denied')})
-        result = synchronize(source, {}, {'runs': []}, self.directory, now=NOW)
-        self.assertEqual(len(result['failed']), 1)
-        self.assertEqual(len(source.calls), 1)
+        source = FakeStryd([activity(1), activity(2), activity(3)], {2: AccessError('Access revoked')})
+        with self.assertRaises(AccessError):
+            synchronize(source, {}, {'runs': []}, self.directory, now=NOW)
+        self.assertEqual(len(source.calls), 2)
+        self.assertFalse((self.directory / 'version.json').exists())
 
     def test_uncertain_refresh_stops_the_whole_scan(self):
         http = FakeHTTP([Reply(401, b'', {}), SyncError('Network request failed')])
         source = Stryd(SESSION, http)
         source.calendar = lambda: [activity(1), activity(2)]
-        result = synchronize(source, {}, {'runs': []}, self.directory, now=NOW)
-        self.assertEqual(len(result['failed']), 1)
-        self.assertIn('session', result['failed'][0]['reason'])
+        with self.assertRaisesRegex(AccessError, 'session'):
+            synchronize(source, {}, {'runs': []}, self.directory, now=NOW)
         self.assertEqual(len(http.calls), 2)
 
     def test_geometry_rejects_mismatched_run_and_preserves_coordinates(self):
@@ -256,6 +278,11 @@ class SessionTests(unittest.TestCase):
         runs = Stryd(SESSION, http).calendar()
         self.assertEqual([a['id'] for a in runs], [1, 2])
         self.assertIn('from=1&to=', http.calls[2][0][1])
+
+    def test_calendar_boundary_page_validates_timestamps(self):
+        http = FakeHTTP([reply({'activities': [activity(1)]}), reply({'activities': [{'id': 1}]})])
+        with self.assertRaisesRegex(SyncError, 'timestamp'):
+            Stryd(SESSION, http).calendar()
 
 
 

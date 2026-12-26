@@ -1,3 +1,6 @@
+import { BASELINE_WINDOWS } from "./analysis-model.js";
+import { validTrajectory } from "./trajectory-model.js";
+
 export const ANALYSIS_VERSION = 1;
 export const ANALYSIS_FORMAT = "footpath-studio-analysis-v1";
 
@@ -41,13 +44,29 @@ export async function readDataJson(url, reviver) {
   return parseGzipJson(await fetchDataBytes(url), reviver);
 }
 
-export function readAnalysisJson(url) {
+function readAnalysisJson(url) {
   // JSON represents unbounded outlier thresholds as null.
   return readDataJson(url, (key, value) =>
     key === "bounds" && Array.isArray(value)
       ? [value[0] ?? -Infinity, value[1] ?? Infinity]
       : value,
   );
+}
+
+function checkedDetail(detail, id) {
+  if (
+    !id ||
+    detail?.id !== id ||
+    !Array.isArray(detail.rows) ||
+    !validTrajectory(detail.trajectory) ||
+    !detail.summary
+  )
+    throw new Error("跑步明细与所选活动不匹配。");
+  return detail;
+}
+
+export async function loadRunDetail(run) {
+  return checkedDetail(await readAnalysisJson(run.detailUrl), run.id);
 }
 
 export async function loadHistory() {
@@ -61,11 +80,14 @@ export async function loadHistory() {
     if (
       history?.format !== ANALYSIS_FORMAT ||
       history.revision !== version.revision ||
-      !history.runs?.length ||
-      history.latest?.id !== history.runs.at(-1).id ||
-      !history.baselines
+      !Array.isArray(history.runs) ||
+      !history.runs.length ||
+      !BASELINE_WINDOWS.every((days) =>
+        validTrajectory(history.baselines?.[days]?.trajectory, 1),
+      )
     )
       throw new Error("分析数据版本不匹配，请刷新重试。");
+    checkedDetail(history.latest, history.runs.at(-1).id);
     return history;
   }
   const history = await readDataJson("/data/" + version.index);

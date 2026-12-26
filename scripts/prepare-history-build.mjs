@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { r2Origin, readSnapshot } from "./r2-snapshot.mjs";
+import { r2Origin, readSnapshot, siteVersion } from "./r2-snapshot.mjs";
 import { TRAJECTORY_VERSION } from "../src/trajectory-model.js";
 
 const origin = r2Origin(process.env.FOOTPATH_R2_ORIGIN);
@@ -17,15 +17,7 @@ if (!origin) {
   await mkdir(directory, { recursive: true });
   await writeFile(
     join(directory, "version.json"),
-    JSON.stringify({
-      format: "footpath-studio-public-v1",
-      index: snapshot.index,
-      revision: snapshot.revision,
-      references: snapshot.references,
-      analysis: snapshot.analysis,
-      dataOrigin: origin,
-      storageLayout: "flat",
-    }) + "\n",
+    JSON.stringify(siteVersion(snapshot, origin)) + "\n",
   );
   await writeFile(
     join(root, ".cache/published-history.json"),

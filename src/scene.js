@@ -3,7 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import { COLORS, CENTIMETERS_PER_METER, plotPoint } from "./model.js";
+import { CENTIMETERS_PER_METER, plotPoint } from "./model.js";
 
 const { lerp, smoothstep } = THREE.MathUtils;
 const heading = (v) => Math.atan2(v.y, v.x);
@@ -13,16 +13,11 @@ const coordinateTick = (value) =>
   Number((value * CENTIMETERS_PER_METER).toFixed(2)).toString();
 
 function disposeGroup(group) {
-  group.traverse((o) => {
-    o.geometry?.dispose();
-    if (o.material) {
-      const materials = Array.isArray(o.material) ? o.material : [o.material];
-      for (const material of materials) {
-        material.map?.dispose();
-        material.dispose();
-      }
-    }
-  });
+  for (const { geometry, material } of group.children) {
+    geometry.dispose();
+    material.map?.dispose();
+    material.dispose();
+  }
   group.clear();
 }
 
@@ -34,19 +29,20 @@ function label(text, position, dimension) {
   context.font = "500 44px system-ui, sans-serif";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = "#526479";
+  // The sprite material tints the text without regenerating its texture.
+  context.fillStyle = "#fff";
   context.fillText(text, 128, 48);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(
     new THREE.SpriteMaterial({
+      name: "axis-label",
       map: texture,
       depthTest: false,
       transparent: true,
     }),
   );
   sprite.position.set(...position);
-  sprite.userData.axisLabel = true;
   sprite.userData.textWidth = context.measureText(text).width / 44;
   sprite.userData.isAxisName = /^[XYZ](?: \(cm\))?$/.test(text);
   sprite.userData.dimension = dimension;
@@ -56,8 +52,6 @@ function label(text, position, dimension) {
 export class FootpathScene {
   constructor(container, onInteract) {
     this.container = container;
-    this.width = container.clientWidth;
-    this.height = container.clientHeight;
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
     this.camera.up.set(0, 0, 1);
@@ -103,9 +97,37 @@ export class FootpathScene {
       });
     };
     this.controls.addEventListener("change", this.requestRender);
+    this.colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    this.onColorSchemeChange = () =>
+      this.setPalette(getComputedStyle(container));
+    this.colorScheme.addEventListener("change", this.onColorSchemeChange);
+    this.onColorSchemeChange();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
+  }
+
+  // Read the CSS palette once per theme change, never on drag or animation frames.
+  setPalette(style) {
+    this.dimOpacity = Number(style.getPropertyValue("--dim-opacity"));
+    this.palette = Object.fromEntries(
+      ["left", "right", "floor", "axis", "axis-label"].map((name) => [
+        name,
+        style.getPropertyValue("--" + name).trim(),
+      ]),
+    );
+    this.applyColors(this.grid);
+    this.applyColors(this.curves);
+    this.paintEmphasis();
+    // Repaint without advancing residual OrbitControls damping.
+    if (this.box && this.frame == null)
+      this.renderer.render(this.scene, this.camera);
+  }
+
+  applyColors(group) {
+    for (const { material } of group.children) {
+      if (material.name) material.color.set(this.palette[material.name]);
+    }
   }
 
   resize() {
@@ -128,18 +150,24 @@ export class FootpathScene {
     if (!this.axesVisible) return;
     this.updateLabelVisibility();
     this.camera.updateMatrixWorld();
+    // Near a side view the floor projects onto the curves. Keep its ticks below them.
+    const floorOffset =
+      15 * (1 - smoothstep(Math.abs(this.labelDirection.z), 0.1, 0.35));
     // Axis names are inserted first. Skip ticks that would cover a label.
     const labels = [];
     for (const sprite of this.grid.children) {
-      if (!sprite.userData.axisLabel || !sprite.visible) continue;
+      if (!sprite.isSprite || !sprite.visible) continue;
       const pixels = sprite.userData.isAxisName
         ? 14
         : this.width < 600
           ? 10
           : 11;
       const pos = sprite.position.clone().project(this.camera);
+      const textureHeight = (pixels * 96) / 44;
+      const offset = sprite.userData.dimension === "z" ? 0 : floorOffset;
+      sprite.center.y = 0.5 + offset / textureHeight;
       const x = (pos.x * this.width) / 2,
-        y = (pos.y * this.height) / 2;
+        y = (pos.y * this.height) / 2 - offset;
       const half = (pixels * sprite.userData.textWidth) / 2 + 3;
       if (
         labels.some(
@@ -150,7 +178,7 @@ export class FootpathScene {
         continue;
       }
       labels.push({ x, y, half });
-      const height = (pixels * 96) / 44 / (this.height * this.camera.zoom);
+      const height = textureHeight / (this.height * this.camera.zoom);
       sprite.scale.set((height * 256) / 96, height, 1);
     }
   }
@@ -175,9 +203,10 @@ export class FootpathScene {
           box.expandByPoint(new THREE.Vector3(...point));
       const geometry = new LineGeometry();
       geometry.setPositions(points.flat());
+      const side = segment.side === 1 ? "left" : "right";
       const material = new LineMaterial({
-        color:
-          segment.color ?? (segment.side === 1 ? COLORS.left : COLORS.right),
+        name: segment.color == null ? side : "",
+        color: segment.color ?? this.palette[side],
         linewidth: segment.linewidth ?? 2.8,
         transparent: true,
         opacity: segment.opacity ?? 0.96,
@@ -206,8 +235,7 @@ export class FootpathScene {
     }
     this.box = box;
     this.center = box.getCenter(new THREE.Vector3());
-    disposeGroup(this.grid);
-    this.makeGrid();
+    this.rebuildGrid();
     if (this.view === "free") {
       const offset = this.camera.position.clone().sub(this.controls.target);
       this.controls.target.copy(this.center);
@@ -241,11 +269,16 @@ export class FootpathScene {
   }
 
   paintEmphasis() {
-    for (const line of this.curves.children) {
-      const { side, opacity, width } = line.userData;
+    for (const { material, userData } of this.curves.children) {
+      const { side, opacity, width } = userData;
       const strength = (this.emphasis ?? 0) * (side === 1 ? -1 : 1);
-      line.material.opacity = opacity * (1 + 0.76 * Math.min(strength, 0));
-      line.material.linewidth = width + 0.9 * Math.max(strength, 0);
+      const alpha =
+        material.dashed && this.colorScheme.matches
+          ? Math.min(1, opacity * 1.16)
+          : opacity;
+      material.opacity =
+        alpha * lerp(1, this.dimOpacity, Math.max(-strength, 0));
+      material.linewidth = width + 0.9 * Math.max(strength, 0);
     }
   }
 
@@ -253,13 +286,13 @@ export class FootpathScene {
     if (this.axesVisible === visible) return;
     this.axesVisible = visible;
     if (!this.box) return;
-    disposeGroup(this.grid);
-    this.makeGrid();
+    this.rebuildGrid();
     this.fit();
     this.requestRender();
   }
 
-  makeGrid() {
+  rebuildGrid() {
+    disposeGroup(this.grid);
     const b = this.box;
     const extent = Math.max(
       b.max.x - b.min.x,
@@ -295,17 +328,21 @@ export class FootpathScene {
     this.grid.add(
       new THREE.LineSegments(
         geometry,
-        new THREE.LineBasicMaterial({ color: "#e6ebfb" }),
+        new THREE.LineBasicMaterial({ name: "floor" }),
       ),
     );
-    if (!this.axesVisible) return;
+    if (this.axesVisible) this.addAxes(lower, upper, gridStep);
+    this.applyColors(this.grid);
+  }
+
+  addAxes(lower, upper, gridStep) {
     const line = (start, end) => {
       const g = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(...start),
         new THREE.Vector3(...end),
       ]);
       this.grid.add(
-        new THREE.Line(g, new THREE.LineBasicMaterial({ color: "#bdc9da" })),
+        new THREE.Line(g, new THREE.LineBasicMaterial({ name: "axis" })),
       );
     };
     line([lower[0], 0, 0], [upper[0], 0, 0]);
@@ -327,8 +364,8 @@ export class FootpathScene {
     for (let y = lower[1]; y <= upper[1] + 1e-8; y += gridStep) {
       if (
         Math.abs(y) > 1e-8 &&
-        y >= b.min.y - gridStep * 0.75 &&
-        y <= b.max.y + gridStep * 0.75
+        y >= this.box.min.y - gridStep * 0.75 &&
+        y <= this.box.max.y + gridStep * 0.75
       )
         this.grid.add(
           label(coordinateTick(y), [upper[0] + gridStep * 0.35, y, 0], "y"),
@@ -347,9 +384,8 @@ export class FootpathScene {
           : Math.abs(direction.x) > 0.985
             ? "x"
             : undefined;
-    for (const item of this.grid?.children ?? [])
-      if (item.userData.axisLabel)
-        item.visible = item.userData.dimension !== hidden;
+    for (const item of this.grid.children)
+      if (item.isSprite) item.visible = item.userData.dimension !== hidden;
   }
 
   setView(view, animate = false) {
@@ -436,7 +472,7 @@ export class FootpathScene {
         }
     // Include visible axis labels so orthographic views keep their ticks in frame.
     for (const item of this.grid.children) {
-      if (!item.userData.axisLabel || !item.visible) continue;
+      if (!item.isSprite || !item.visible) continue;
       const projected = item.position.clone().project(this.camera);
       maxX = Math.max(
         maxX,
@@ -451,21 +487,8 @@ export class FootpathScene {
     this.camera.updateProjectionMatrix();
   }
 
-  copyCamera(source) {
-    this.orbit = null;
-    this.view = source.view;
-    const pan = source.controls.target.clone().sub(source.center);
-    const offset = source.camera.position.clone().sub(source.controls.target);
-    this.controls.target.copy(this.center).add(pan);
-    this.camera.position.copy(this.controls.target).add(offset);
-    this.camera.quaternion.copy(source.camera.quaternion);
-    this.camera.up.copy(source.camera.up);
-    this.camera.zoom = source.camera.zoom;
-    this.camera.updateProjectionMatrix();
-    this.requestRender();
-  }
-
   dispose() {
+    this.colorScheme.removeEventListener("change", this.onColorSchemeChange);
     cancelAnimationFrame(this.frame);
     this.resizeObserver.disconnect();
     this.controls.removeEventListener("change", this.requestRender);

@@ -1,7 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { r2Origin } from "./r2-snapshot.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { r2Origin, siteVersion } from "./r2-snapshot.mjs";
 import { verifyHistory } from "./history-files.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -28,18 +29,7 @@ if (history) {
     const version = JSON.parse(
       await readFile(join(directory, "version.json"), "utf8"),
     );
-    if (
-      version.format !== "footpath-studio-public-v1" ||
-      version.dataOrigin !== origin ||
-      version.storageLayout !== "flat" ||
-      version.revision !== manifest.revision ||
-      version.index !== manifest.index ||
-      version.references !== manifest.references ||
-      version.analysis?.index !== manifest.analysis?.index ||
-      version.analysis?.version !== manifest.analysis?.version ||
-      !/^[a-f0-9]{64}\.json$/.test(version.references) ||
-      !/^[a-f0-9]{64}\.bin$/.test(version.index)
-    )
+    if (!isDeepStrictEqual(version, siteVersion(manifest, origin)))
       throw new Error("Invalid R2 data version in build");
   } else await verifyHistory(directory, manifest);
 }

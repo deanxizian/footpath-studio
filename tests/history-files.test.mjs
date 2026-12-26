@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { download, inBatches } from "../scripts/history-transfer.mjs";
 import {
   restoreHistory,
   verifyHistory,
@@ -50,6 +51,11 @@ test("restore protects unrelated files and rolls back a failed state update", as
   };
   const readRevision = async () => JSON.parse(await readFile(version)).revision;
   await restoreHistory(target, state, prepare("first"));
+  await assert.rejects(
+    restoreHistory(target, version, prepare("bad")),
+    /outside/,
+  );
+  assert.equal(await readRevision(), "first");
   const note = join(target, "notes.txt");
   await writeFile(note, "keep");
   await assert.rejects(
@@ -111,6 +117,10 @@ test("history rejects corrupt geometry and unreferenced files", async () => {
       }),
     );
     assert.equal((await verifyHistory(directory)).runCount, 1);
+    await assert.rejects(
+      verifyHistory(directory, { index: name(packed) }),
+      /index mismatch/,
+    );
     await writeFile(join(directory, "session.json"), "{}");
     await assert.rejects(verifyHistory(directory), /Unexpected/);
     await rm(join(directory, "session.json"));
@@ -119,6 +129,37 @@ test("history rejects corrupt geometry and unreferenced files", async () => {
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("downloads verify exact length and content before exposing a file", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "footpath-download-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const url = "data:text/plain,abc";
+  const digest = createHash("sha256").update("abc").digest("hex");
+  await download(url, join(root, "ok"), digest, 3);
+  assert.equal(await readFile(join(root, "ok"), "utf8"), "abc");
+  await assert.rejects(
+    download(url, join(root, "small"), digest, 2),
+    /exceeds/,
+  );
+  await assert.rejects(download(url, join(root, "short"), digest, 4), /size/);
+  await assert.rejects(
+    download(url, join(root, "bad"), "0".repeat(64)),
+    /checksum/,
+  );
+});
+
+test("a rejected transfer drains its batch and stops before the next one", async () => {
+  const finished = [];
+  await assert.rejects(
+    inBatches([1, 2, 3], 2, async (n) => {
+      if (n === 1) throw new Error("offline");
+      await new Promise((resolve) => setImmediate(resolve));
+      finished.push(n);
+    }),
+    /offline/,
+  );
+  assert.deepEqual(finished, [2]);
 });
 
 test("archive accepts only paired regular AppleDouble metadata without changing the data count", () => {

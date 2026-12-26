@@ -1,42 +1,25 @@
 import React, { useMemo } from "react";
-import { dateText, clockTime } from "./model.js";
 import { BASELINE_WINDOWS } from "./analysis-model.js";
-import { runStats } from "./presentation.js";
+import {
+  dateText,
+  runName,
+  runOption,
+  runStats,
+  shortDate,
+  timeOfDay,
+  weekday,
+} from "./presentation.js";
 import Picker from "./Picker.jsx";
 import { Brand, Icon } from "./StudioControls.jsx";
 
-const weekday = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  weekday: "short",
-});
-const date = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  month: "long",
-  day: "numeric",
-});
-const runName = (run) => run.activity?.name || run.title || "跑步";
-const timeOfDay = (run) => clockTime(run.startTime).slice(0, 5);
-
 export function RunHeader({ runs, index, onSelect, demo, baseline, onDays }) {
-  const options = useMemo(
-    () =>
-      runs.toReversed().map((run) => ({
-        value: run.id,
-        label: dateText(run.startTime) + "  " + timeOfDay(run),
-        name: runName(run),
-        detail:
-          run.activity?.distance > 0
-            ? (run.activity.distance / 1000).toFixed(2) + " km"
-            : null,
-      })),
-    [runs],
-  );
+  const options = useMemo(() => runs.toReversed().map(runOption), [runs]);
   const run = runs[index];
   const fullDate = dateText(run.startTime);
   const sameYear =
     fullDate.slice(0, 4) === dateText(runs.at(-1).startTime).slice(0, 4);
   const day = sameYear
-    ? `${date.format(run.startTime * 1000)} ${weekday.format(run.startTime * 1000)}`
+    ? `${shortDate(run.startTime)} ${weekday(run.startTime)}`
     : fullDate;
   return (
     <header className="studio-header">
@@ -64,7 +47,7 @@ export function RunHeader({ runs, index, onSelect, demo, baseline, onDays }) {
           caption={
             <>
               <Icon name="calendar" size={20} />
-              {day} {timeOfDay(run)}
+              {day} {timeOfDay(run.startTime)}
             </>
           }
         />

@@ -1,21 +1,19 @@
-import { METRICS, MIN_SAMPLES, percentile } from "./trends.js";
+import { percentile } from "./trends.js";
 import { CENTIMETERS_PER_METER } from "./model.js";
 
 export const DAY = 86400;
 export const BASELINE_DAYS = 90;
 export const BASELINE_WINDOWS = [30, 60, 90, 180, 365];
-export const MIN_OBSERVATIONS = MIN_SAMPLES;
+export const MIN_OBSERVATIONS = 3;
 // Keep archive values and calculations in meters; convert only display text.
-export const ANALYSIS_METRICS = METRICS.map((metric) =>
-  metric.unit === "m"
-    ? {
-        ...metric,
-        unit: "cm",
-        digits: 2,
-        displayScale: CENTIMETERS_PER_METER,
-      }
-    : metric,
-);
+const span = { unit: "cm", digits: 2, displayScale: CENTIMETERS_PER_METER };
+export const ANALYSIS_METRICS = [
+  { key: "zSpan", label: "上下幅度", ...span },
+  { key: "xSpan", label: "前后幅度", ...span },
+  { key: "ySpan", label: "左右幅度", ...span },
+  { key: "groundContactTime", label: "触地时间", unit: "ms", digits: 0 },
+  { key: "strideTime", label: "跨步周期", unit: "ms", digits: 0 },
+];
 const finite = Number.isFinite;
 const mean = (values) =>
   values.length
@@ -61,7 +59,7 @@ export function summarizeClean(rows, reference = null) {
   for (const side of [1, 2]) {
     const foot = rows.filter((row) => row.side === side);
     result[side] = { n: foot.length };
-    for (const { key } of METRICS)
+    for (const { key } of ANALYSIS_METRICS)
       result[side][key] = cleanMean(
         foot.map((row) => validValue(row, key)),
         reference?.[side]?.[key]?.bounds,
@@ -70,31 +68,21 @@ export function summarizeClean(rows, reference = null) {
   return result;
 }
 
-export function eventStart(run) {
+function eventStart(run) {
   return finite(run.activity?.timestamp)
     ? Math.min(run.start, run.activity.timestamp)
     : run.start;
 }
 
-export function prepareRuns(runs, targetSpeed = null) {
+export function prepareRuns(runs) {
   return runs
     .map((run) => {
-      const rows =
-        targetSpeed === null
-          ? run.rows
-          : run.rows.filter(
-              (row) =>
-                finite(row.speed) &&
-                row.speed >= targetSpeed * 0.95 &&
-                row.speed <= targetSpeed * 1.05,
-            );
       const startTime = eventStart(run);
       return {
         ...run,
         startTime,
         duration: Math.max(0, run.end - startTime),
-        eligible: rows,
-        summary: summarizeClean(rows),
+        summary: summarizeClean(run.rows),
       };
     })
     .sort((a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id));
@@ -128,7 +116,7 @@ function acrossRuns(values) {
 
 export function aggregateRuns(runs) {
   const summary = { 1: {}, 2: {}, difference: {}, magnitude: {} };
-  for (const { key } of METRICS) {
+  for (const { key } of ANALYSIS_METRICS) {
     for (const side of [1, 2])
       summary[side][key] = acrossRuns(
         runs.map((run) => run.summary[side][key].mean),
@@ -161,34 +149,6 @@ export function recentBaseline(runs, anchor, days = BASELINE_DAYS) {
     end,
     runs: included,
     summary: aggregateRuns(included),
-  };
-}
-
-export function selectStage(
-  run,
-  { segmented = false, position = 0, minutes = 5 } = {},
-) {
-  const width = Math.min(run.duration, Math.max(1, minutes) * 60);
-  const start = segmented
-    ? (Math.max(0, run.duration - width) *
-        Math.min(100, Math.max(0, position))) /
-      100
-    : 0;
-  const end = segmented ? Math.min(run.duration, start + width) : run.duration;
-  // Whole-run outlier bounds remain fixed while the time window moves.
-  const rows = segmented
-    ? run.eligible.filter((row) => {
-        const time = row.time - run.startTime;
-        return (
-          time >= start && (time < end || (end === run.duration && time <= end))
-        );
-      })
-    : run.eligible;
-  return {
-    start,
-    end,
-    rows,
-    summary: segmented ? summarizeClean(rows, run.summary) : run.summary,
   };
 }
 

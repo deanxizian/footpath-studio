@@ -1,9 +1,25 @@
-import { COLORS } from "./model.js";
 import { MIN_OBSERVATIONS } from "./analysis-model.js";
 
 export const TRAJECTORY_VERSION = 2;
 export const PHASE_POINTS = 101;
 const AXES = ["xSpan", "ySpan", "zSpan"];
+const validPoint = (p) =>
+  Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+const validCurve = (points) =>
+  Array.isArray(points) &&
+  points.length === PHASE_POINTS &&
+  points.every(validPoint);
+
+export function validTrajectory(entry, minimum = MIN_OBSERVATIONS) {
+  return [1, 2].every((side) => {
+    const foot = entry?.[side];
+    return (
+      Number.isSafeInteger(foot?.n) &&
+      foot.n >= 0 &&
+      (foot.n < minimum ? foot.points === null : validCurve(foot.points))
+    );
+  });
+}
 
 // Resample by cycle progress, without scaling the original coordinate amplitudes.
 // Preserve each fragment's recorded starting phase; remove its small origin offset.
@@ -13,9 +29,7 @@ export function resampleTrajectory(points, count = PHASE_POINTS) {
     count < 2 ||
     !Array.isArray(points) ||
     points.length < 2 ||
-    points.some(
-      (p) => !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite),
-    ) ||
+    !points.every(validPoint) ||
     points.every((p) => p.every((value, axis) => value === points[0][axis]))
   )
     return null;
@@ -31,13 +45,7 @@ export function resampleTrajectory(points, count = PHASE_POINTS) {
 }
 
 export function averageTrajectories(curves) {
-  const valid = curves.filter(
-    (curve) =>
-      curve?.length === PHASE_POINTS &&
-      curve.every(
-        (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite),
-      ),
-  );
+  const valid = curves.filter(validCurve);
   if (!valid.length) return null;
   return Array.from({ length: PHASE_POINTS }, (_, point) =>
     [0, 1, 2].map(
@@ -121,7 +129,6 @@ export function comparisonTrajectories(
         index: segments.length,
         side,
         points,
-        color: side === 1 ? COLORS.left : COLORS.right,
         comparisonRole: role,
         dashed: role === "baseline",
         opacity: role === "baseline" ? 0.48 : 1,

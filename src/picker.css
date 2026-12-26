@@ -11,12 +11,12 @@
     "PingFang SC",
     sans-serif;
   color: var(--ink);
-  background: #fff;
-  border: 1px solid #1b25520e;
+  background: var(--popup);
+  border: 1px solid var(--popup-edge);
   border-radius: 22px;
   box-shadow:
-    0 14px 50px #202c631a,
-    0 3px 12px #202c630a;
+    0 14px 50px var(--shadow),
+    0 3px 12px color-mix(in srgb, var(--shadow) 40%, transparent);
 }
 .run-menu {
   width: min(352px, 100vw - 20px);
@@ -26,7 +26,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  background: #f4f5fb;
+  background: var(--row-hover);
   border-radius: 16px;
   padding: 0 12px;
   color: var(--muted);
@@ -44,15 +44,18 @@
   outline: none;
   color: var(--ink);
 }
+.picker-search input::placeholder {
+  color: var(--muted);
+}
 .picker-search:focus-within {
-  box-shadow: inset 0 0 0 1.5px #b3c7f7;
+  box-shadow: inset 0 0 0 1.5px var(--range);
 }
 .picker-list {
   overflow: auto;
   overscroll-behavior: contain;
   max-height: 312px;
   scrollbar-width: thin;
-  scrollbar-color: #d8dcee transparent;
+  scrollbar-color: var(--scrollbar) transparent;
   outline: none;
   font-variant-numeric: tabular-nums;
 }
@@ -75,16 +78,16 @@
   color: var(--muted);
 }
 .picker-list [aria-selected="true"] {
-  color: #245ad4;
+  color: var(--action);
   font-weight: 600;
-  background: #eef3ff;
+  background: var(--menu-selected);
 }
 .picker-list [data-active="true"],
 .picker-list [role="option"]:hover {
-  background: #f2f3fa;
+  background: var(--row-hover);
 }
 .picker-list [aria-selected="true"]:is(:hover, [data-active="true"]) {
-  background: #e6edff;
+  background: var(--menu-hover);
 }
 .picker-list p {
   font-weight: 400;

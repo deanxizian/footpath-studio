@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { dateText } from "./model.js";
 import { ANALYSIS_METRICS, trendChange } from "./analysis-model.js";
-import { metricText, valueText, pct } from "./presentation.js";
+import { dateText, metricText, valueText, pct } from "./presentation.js";
 import { HistoryPlot } from "./AnalysisCharts.jsx";
 import Picker from "./Picker.jsx";
 import { Segments } from "./StudioControls.jsx";

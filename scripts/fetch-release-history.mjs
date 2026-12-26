@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { download, inBatches } from "./history-transfer.mjs";
 import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -56,30 +54,7 @@ async function fetchArchive(asset) {
   console.log(`Downloading ${parts.at(-1)}…`);
   const partial = archive + "." + randomUUID() + ".partial";
   try {
-    const response = await fetch(asset.url, {
-      signal: AbortSignal.timeout(15 * 60 * 1000),
-    });
-    if (!response.ok || !response.body)
-      throw new Error(`History download failed: HTTP ${response.status}`);
-    let received = 0;
-    const limit = new Transform({
-      transform(chunk, encoding, callback) {
-        received += chunk.length;
-        callback(
-          received > asset.bytes
-            ? new Error("History download exceeds expected size")
-            : null,
-          chunk,
-        );
-      },
-    });
-    await pipeline(
-      Readable.fromWeb(response.body),
-      limit,
-      createWriteStream(partial),
-    );
-    if (received !== asset.bytes || (await sha256(partial)) !== asset.sha256)
-      throw new Error("History archive checksum or size mismatch");
+    await download(asset.url, partial, asset.sha256, asset.bytes);
     await rename(partial, archive);
     return archive;
   } finally {
@@ -87,15 +62,12 @@ async function fetchArchive(asset) {
   }
 }
 const assets = [manifest.catalog, ...(catalogOnly ? [] : manifest.months)];
-const archives = new Map();
-for (let i = 0; i < assets.length; i += 4) {
-  const downloaded = await Promise.all(
-    assets
-      .slice(i, i + 4)
-      .map(async (asset) => [asset.url, await fetchArchive(asset)]),
-  );
-  for (const [url, path] of downloaded) archives.set(url, path);
-}
+const archives = new Map(
+  await inBatches(assets, 4, async (asset) => [
+    asset.url,
+    await fetchArchive(asset),
+  ]),
+);
 const target = resolve(root, values.target ?? "public-history");
 const state = join(root, ".cache/published-history.json");
 await restoreHistory(target, state, async (work) => {

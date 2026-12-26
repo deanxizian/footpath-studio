@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Bytes } from "./r2-snapshot.mjs";
 import { createReadStream, createWriteStream } from "node:fs";
 import { copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,14 +14,13 @@ import {
   verifyHistory,
 } from "./history-files.mjs";
 
-export const HISTORY_TIME_ZONE = "Asia/Shanghai";
+const HISTORY_TIME_ZONE = "Asia/Shanghai";
 const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const monthFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: HISTORY_TIME_ZONE,
   year: "numeric",
   month: "2-digit",
 });
-const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 export function historyMonth(start) {
   if (
@@ -39,7 +38,7 @@ export function historyMonth(start) {
   return month;
 }
 
-export function groupHistoryMonths(runs) {
+function groupHistoryMonths(runs) {
   const groups = new Map();
   for (const run of runs) {
     const month = historyMonth(run.start);
@@ -202,8 +201,8 @@ export async function packMonthlyHistory(
     })),
   );
   const months = [];
+  const speedIndex = history.rowFields?.indexOf("speed") ?? -1;
   for (const [month, runs] of groups) {
-    const speedIndex = history.rowFields?.indexOf("speed") ?? -1;
     const defaultSpeed = defaultTarget(
       runs.map((run) => ({
         rows: run.rows.map((row) => ({ speed: row[speedIndex] })),
@@ -217,7 +216,7 @@ export async function packMonthlyHistory(
       runs,
     };
     const indexBytes = gzipSync(JSON.stringify(monthly));
-    const revision = digest(indexBytes);
+    const revision = sha256Bytes(indexBytes);
     const index = revision + ".bin";
     const version = Buffer.from(
       JSON.stringify({ format: "footpath-studio-public-v1", index, revision }),
@@ -225,9 +224,6 @@ export async function packMonthlyHistory(
     const geometry = [
       ...new Set(runs.map((run) => run.packedUrl.slice("/data/".length))),
     ];
-    // Keep a verified local copy of every archive, even for unchanged months.
-    // Publication skips healthy remote assets but needs these bytes to repair
-    // a missing, incomplete or corrupted upload in a fresh Actions checkout.
     const asset = await packageAsset(
       month,
       `footpath-${month}-${revision}.tar`,

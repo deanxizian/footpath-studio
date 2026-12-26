@@ -1,4 +1,3 @@
-export const COLORS = { left: "#ff7b19", right: "#2b74ff" };
 export const CENTIMETERS_PER_METER = 100;
 
 export function normalizeData(input, fileName = "Stryd Footpath") {
@@ -78,26 +77,4 @@ export function plotPoint(point, side, mirror) {
   // Apply the optional left-foot overlay after that coordinate conversion.
   const y = -point[1];
   return [point[0], mirror && side === 1 ? -y : y, point[2]];
-}
-
-const clockFormatter = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  hour12: false,
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
-const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-export const clockTime = (timestamp) => clockFormatter.format(timestamp * 1000);
-export const dateText = (timestamp) => dateFormatter.format(timestamp * 1000);
-export function elapsed(seconds) {
-  const n = Math.max(0, Math.round(seconds));
-  return `${Math.floor(n / 60)
-    .toString()
-    .padStart(2, "0")}:${(n % 60).toString().padStart(2, "0")}`;
 }

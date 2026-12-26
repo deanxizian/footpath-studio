@@ -1,14 +1,11 @@
-import { createWriteStream } from "node:fs";
+import { download, inBatches } from "./history-transfer.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
 import {
   historyFiles,
   readHistoryIndex,
   restoreHistory,
-  sha256,
   verifyHistory,
 } from "./history-files.mjs";
 import { ANALYSIS_VERSION } from "../src/site-data.js";
@@ -26,8 +23,8 @@ const { values } = parseArgs({
     "catalog-only": { type: "boolean" },
   },
 });
-const origin = resolveHistoryOrigin({ cwd: root });
-if (values.manifest || !origin) {
+const origin = values.manifest ? null : resolveHistoryOrigin({ cwd: root });
+if (!origin) {
   // Preserve pinned monthly imports and self-contained builds for existing forks.
   if (values.snapshot || values.state)
     throw new Error("Configure an R2 origin for pinned snapshot restores");
@@ -39,25 +36,9 @@ if (values.manifest || !origin) {
   await restoreHistory(target, state, async (work) => {
     const data = join(work, "data");
     await mkdir(data);
-    const download = async (name) => {
-      if (!/^[a-f0-9]{64}\.bin$/.test(name))
-        throw new Error("Invalid trajectory filename");
-      const path = join(data, name);
-      const response = await fetch(origin + "/" + name, {
-        signal: AbortSignal.timeout(180000),
-      });
-      if (!response.ok || !response.body)
-        throw new Error(
-          "R2 data unavailable: " + name + " HTTP " + response.status,
-        );
-      await pipeline(
-        Readable.fromWeb(response.body),
-        createWriteStream(path, { flags: "wx" }),
-      );
-      if ((await sha256(path)) !== name.slice(0, -4))
-        throw new Error("R2 data checksum mismatch: " + name);
-    };
-    await download(snapshot.index);
+    const fetchBinary = (name) =>
+      download(origin + "/" + name, join(data, name), name.slice(0, -4));
+    await fetchBinary(snapshot.index);
     await writeFile(
       join(data, "version.json"),
       JSON.stringify({
@@ -72,18 +53,11 @@ if (values.manifest || !origin) {
       history.runs.length !== snapshot.runCount
     )
       throw new Error("R2 index and snapshot disagree");
+    const names = historyFiles(snapshot.index, history.runs);
     if (!values["catalog-only"]) {
-      const names = historyFiles(snapshot.index, history.runs);
       names.delete("version.json");
       names.delete(snapshot.index);
-      const files = [...names];
-      for (let i = 0; i < files.length; i += 8) {
-        const batch = await Promise.allSettled(
-          files.slice(i, i + 8).map(download),
-        );
-        for (const item of batch)
-          if (item.status === "rejected") throw item.reason;
-      }
+      await inBatches([...names], 8, fetchBinary);
       await verifyHistory(data, snapshot);
     }
     return (

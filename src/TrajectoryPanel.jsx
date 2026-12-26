@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useResource } from "./use-resource.js";
 import { loadRunData } from "./history-model.js";
 import { RunOverview } from "./RunOverview.jsx";
 import { Icon, Segments } from "./StudioControls.jsx";
@@ -17,21 +18,20 @@ import {
 } from "./trajectory-model.js";
 
 const referenceUrl = import.meta.env.VITE_TRAJECTORY_REFERENCE_URL;
-let referencePromise;
-function loadReferences() {
-  referencePromise ??= fetch(referenceUrl)
-    .then(async (response) => {
-      if (!response.ok) throw new Error("基准轨迹加载失败");
-      const data = await response.json();
-      if (data.format !== "footpath-trajectory-references-v1" || !data.runs)
-        throw new Error("基准轨迹格式无效");
-      return data.runs;
-    })
-    .catch((error) => {
-      referencePromise = null;
-      throw error;
-    });
-  return referencePromise;
+async function loadReferences(runs) {
+  if (!referenceUrl)
+    return Object.fromEntries(
+      runs.map((run) => [
+        run.id,
+        runTrajectories(run.data, run.rows, run.summary),
+      ]),
+    );
+  const response = await fetch(referenceUrl);
+  if (!response.ok) throw new Error("基准轨迹加载失败");
+  const data = await response.json();
+  if (data.format !== "footpath-trajectory-references-v1" || !data.runs)
+    throw new Error("基准轨迹格式无效");
+  return data.runs;
 }
 
 function TrajectoryCanvas({
@@ -58,8 +58,7 @@ function TrajectoryCanvas({
     };
   }, [onFreeView]);
   useEffect(() => {
-    if (!scene.current || !data.segments.length) return;
-    scene.current.setData(data, mirror, true);
+    scene.current?.setData(data, mirror, true);
   }, [data, mirror]);
   useEffect(() => {
     scene.current?.setVisibleSides(sides);
@@ -73,6 +72,7 @@ function TrajectoryCanvas({
   useEffect(() => {
     if (view !== "free") scene.current?.setView(view, true);
   }, [view]);
+  const current = data.segments.filter((s) => s.comparisonRole === "current");
   return (
     <div
       ref={host}
@@ -81,14 +81,9 @@ function TrajectoryCanvas({
       data-view={view}
       data-mirror={mirror}
       data-axes={axes}
-      data-current-curves={
-        data.segments.filter((s) => s.comparisonRole === "current").length
-      }
-      data-baseline-curves={
-        data.segments.filter((s) => s.comparisonRole === "baseline").length
-      }
-      data-curve-signature={data.segments
-        .filter((s) => s.comparisonRole === "current")
+      data-current-curves={current.length}
+      data-baseline-curves={data.segments.length - current.length}
+      data-curve-signature={current
         .map((s) => s.points[50].join(","))
         .join(";")}
     >
@@ -106,67 +101,26 @@ function TrajectoryCanvas({
 
 export default function TrajectoryPanel({
   emphasis,
-  selected,
+  detail,
   baseline,
   allRuns,
   stage,
-  detailError,
-  retryDetail,
   children,
 }) {
-  const [loaded, setLoaded] = useState(null);
-  const [references, setReferences] = useState(null);
-  const [errors, setErrors] = useState({});
-  const [retry, setRetry] = useState(0);
+  const { selected } = detail;
+  const geometry = useResource(stage.fullRange ? null : selected, loadRunData);
+  const history = useResource(
+    baseline.trajectory ? null : allRuns,
+    loadReferences,
+  );
+  const references = history.data;
+  const data = geometry.data;
+  const failure = [detail, geometry, history].find((request) => request.error);
   const [view, setView] = useState("3d");
   const [axes, setAxes] = useState(false);
   const [mirror, setMirror] = useState(false);
   const [sides, setSides] = useState({ 1: true, 2: true });
   const onFreeView = useCallback(() => setView("free"), []);
-  useEffect(() => {
-    if (stage.fullRange) return;
-    let active = true;
-    setErrors((previous) => ({ ...previous, current: "" }));
-    loadRunData(selected)
-      .then((data) => {
-        if (active) setLoaded({ id: selected.id, data });
-      })
-      .catch((error) => {
-        if (active)
-          setErrors((previous) => ({ ...previous, current: error.message }));
-      });
-    return () => {
-      active = false;
-    };
-  }, [selected, stage.fullRange, retry]);
-  const hasPublishedBaseline = !!baseline.trajectory;
-  useEffect(() => {
-    if (hasPublishedBaseline) return;
-    let active = true;
-    setErrors((previous) => ({ ...previous, reference: "" }));
-    const promise = referenceUrl
-      ? loadReferences()
-      : Promise.resolve(
-          Object.fromEntries(
-            allRuns.map((run) => [
-              run.id,
-              runTrajectories(run.data, run.eligible, run.summary),
-            ]),
-          ),
-        );
-    promise
-      .then((value) => {
-        if (active) setReferences(value);
-      })
-      .catch((error) => {
-        if (active)
-          setErrors((previous) => ({ ...previous, reference: error.message }));
-      });
-    return () => {
-      active = false;
-    };
-  }, [allRuns, hasPublishedBaseline, retry]);
-  const data = loaded?.id === selected.id ? loaded.data : null;
   const whole = selected.trajectory ?? references?.[selected.id];
   const current = useMemo(
     () =>
@@ -192,8 +146,6 @@ export default function TrajectoryPanel({
     [current, reference, bounds, mirror],
   );
   const count = reference ? `${reference[1].n} / ${reference[2].n}` : "…";
-  const error =
-    detailError || (!stage.fullRange && errors.current) || errors.reference;
   return (
     <section
       className="studio-trajectory studio-panel"
@@ -202,7 +154,7 @@ export default function TrajectoryPanel({
       <RunOverview key={selected.id} activity={selected.activity} />
       <div
         className="trajectory-plot"
-        aria-busy={!error && (!current || !reference)}
+        aria-busy={!failure && (!current || !reference)}
       >
         {comparison.segments.length > 0 && (
           <TrajectoryCanvas
@@ -215,7 +167,7 @@ export default function TrajectoryPanel({
             onFreeView={onFreeView}
           />
         )}
-        {!current && !error && (
+        {!current && !failure && (
           <p className="trajectory-message" role="status">
             正在加载本次轨迹…
           </p>
@@ -225,14 +177,10 @@ export default function TrajectoryPanel({
             {stage.rows.length ? "这段轨迹数据不足" : "此公里区间没有轨迹片段"}
           </p>
         )}
-        {error && (
+        {failure && (
           <div className="trajectory-message" role="alert">
-            {error}
-            <button
-              onClick={detailError ? retryDetail : () => setRetry((n) => n + 1)}
-            >
-              重试
-            </button>
+            {failure.error}
+            <button onClick={failure.retry}>重试</button>
           </div>
         )}
       </div>
@@ -258,7 +206,7 @@ export default function TrajectoryPanel({
         <span title={`近 ${baseline.label}，左脚 / 右脚 ${count}`}>
           <i className="dashed" />
           均值
-          {!reference && !error && " · 加载中"}
+          {!reference && !failure && " · 加载中"}
         </span>
       </div>
       <div className="trajectory-tools">

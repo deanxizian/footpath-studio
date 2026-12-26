@@ -1,15 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import {
-  prepareRuns,
-  recentBaseline,
-  selectStage,
-} from "../src/analysis-model.js";
+import { prepareRuns, recentBaseline } from "../src/analysis-model.js";
+import { distanceProfile, selectDistanceStage } from "../src/distance-model.js";
 import { createDemoRun } from "../src/demo.js";
 import { runFromRaw, ROW_FIELDS } from "../src/history-model.js";
 import {
@@ -180,8 +184,9 @@ test("geometry applies full-run XYZ bounds, requires three samples, and keeps mi
 test("moving the run window changes current geometry while the baseline stays identical", () => {
   const raw = createDemoRun(20);
   const run = prepareRuns([runFromRaw(raw)])[0];
-  const start = selectStage(run, { segmented: true, position: 0, minutes: 5 });
-  const end = selectStage(run, { segmented: true, position: 100, minutes: 5 });
+  const profile = distanceProfile(run);
+  const start = selectDistanceStage(run, profile, { end: 1 });
+  const end = selectDistanceStage(run, profile, { start: profile.totalKm - 1 });
   const a = runTrajectories(run.data, start.rows, run.summary);
   const b = runTrajectories(run.data, end.rows, run.summary);
   const base = reference(0.5);
@@ -201,6 +206,22 @@ test("moving the run window changes current geometry while the baseline stays id
   assert.equal(first.segments.length, 4);
   assert.equal(first.segments[0].dashed, true);
   assert.equal(first.segments[2].dashed, false);
+});
+
+test("comparisons preserve foot identity and omit missing curves", () => {
+  const left = reference(1)[1],
+    right = reference(2)[2];
+  const { segments } = comparisonTrajectories({ 1: left }, { 2: right });
+  assert.deepEqual(
+    segments.map((s) => [s.side, s.comparisonRole, s.dashed]),
+    [
+      [2, "baseline", true],
+      [1, "current", false],
+    ],
+  );
+  assert.equal(segments[0].points, right.points);
+  assert.equal(segments[1].points, left.points);
+  assert.deepEqual(comparisonTrajectories(null, null).segments, []);
 });
 
 test("mirroring changes only display bounds, never source coordinates", () => {
@@ -248,6 +269,9 @@ test("derived reference build is deterministic and leaves source archives unchan
     const first = await buildTrajectoryReferences(dataDir, cacheDir);
     const second = await buildTrajectoryReferences(dataDir, cacheDir);
     assert.equal(first, second);
+    const [cached] = await readdir(cacheDir);
+    await writeFile(join(cacheDir, cached), '{"1":{"n":7,"points":[]}}');
+    assert.equal(await buildTrajectoryReferences(dataDir, cacheDir), first);
     const result = JSON.parse(first);
     assert.ok(result.runs[run.id][1].n > 3);
     assert.equal(result.runs[run.id][1].points.length, 101);
